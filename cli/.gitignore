@@ -1,0 +1,10 @@
+# Build artifacts
+/target/
+/dist/
+
+# Generated wallet exports (contain seeds/keys - never commit)
+/wallets/
+*.electrum.json
+
+# Seed material (even test vectors, keep out of VCS)
+/test-seeds.txt

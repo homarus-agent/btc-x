@@ -1,0 +1,8 @@
+[package]
+name = "btcx_api"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+actix-web = "4"
+btcx_lib = { path = "../cli/src/lib" }

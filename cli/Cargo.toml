@@ -1,0 +1,35 @@
+[workspace]
+members = [
+    "derive/all-address-types",
+    "derive/brain-wallet",
+    "derive/gen-wallets",
+    "derive/generate-mnemonic",
+    "derive/lib",
+    "derive/m-0-i",
+    "derive/m-0h-0-i",
+    "derive/m-0h-0h-0h",
+    "derive/m-44h-0h-0h-0",
+    "derive/m-44h-0h-0h-0-i",
+    "derive/m-44h-0h-0h-1-i",
+    "derive/m-49h-0h-0h-0-i",
+    "derive/m-49h-0h-0h-1-i",
+    "derive/m-84h-0h-0h-0-i",
+    "derive/m-84h-0h-0h-1-i",
+    "derive/m-86h-0h-0h-0-i",
+    "derive/m-86h-0h-0h-1-i",
+    "derive/m-86h-0h-0h-i",
+    "derive/pre-hd-keygen",
+    "explorers/blockstream-balance-loop",
+    "explorers/blockstream-tx",
+    "explorers/broadcast-tx",
+    "src/lib",
+    "transactions/create-tx",
+    "transactions/estimate-fee",
+    "transactions/fetch-utxos",
+    "transactions/sign-tx",
+]
+resolver = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1

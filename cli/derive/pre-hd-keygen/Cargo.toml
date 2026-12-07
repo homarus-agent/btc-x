@@ -1,0 +1,14 @@
+[package]
+name = "pre-hd-keygen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+description = "Rust port of keygen_01.py"
+
+[[bin]]
+name = "pre-hd-keygen"
+path = "src/main.rs"
+
+[dependencies]
+btcx_gen = { path = "../lib" }

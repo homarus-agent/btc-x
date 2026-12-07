@@ -1,0 +1,8 @@
+{
+  "address_type": "Brain wallet (SHA-256 passphrase, uncompressed pubkey, Legacy P2PKH)",
+  "description": "Brain wallet (WARNING: Highly insecure, for educational purposes only)",
+  "address": "1BQt63DNaneCnDqX8iJt2YyLmouZcs1wx9",
+  "public_key": "04ba1990af28483f30dedcae1dfb3c7163bb61e973c1c3455870b8fe9f9c2469c866c942441849a70a15b7a68327cbce9e24673b86100f41bbb7099daca796f4c0",
+  "private_key": "13d249f2cb4127b40cfa757866850278793f814ded3c587fe5889e889a7a9f6c",
+  "wif": "5Hy1tnNFwueXt52s5rkDPHacgmybDsvoQ7T3gAhrQY1irmx89dJ"
+}

@@ -1,0 +1,10 @@
+[package]
+name = "m-44h-0h-0h-0-i"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+description = "Rust port of gen/m-44h-0h-0h-0-i.py"
+
+[dependencies]
+btcx_gen = { path = "../lib" }
