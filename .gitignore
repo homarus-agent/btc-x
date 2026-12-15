@@ -70,6 +70,5 @@ ehthumbs.db
 desktop.ini
 
 # === Never commit: local notes and lab dirs ===
-offline-lab/
-gitignore/
 notes.md
+private/
