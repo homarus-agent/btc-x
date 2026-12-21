@@ -23,7 +23,9 @@ pub struct DerivationArgs {
 pub enum CliError {
     /// Help text; print to stdout and exit successfully.
     Help(String),
-    /// A usage problem; print to stderr and exit with a non-zero status.
+    /// A version request; print `program version` to stdout and exit successfully.
+    Version,
+    /// A usage problem; print to stderr and exit with status 2.
     Invalid(String),
 }
 
@@ -63,9 +65,14 @@ pub fn parse_derivation_args(
     description: &str,
     args: &[String],
 ) -> std::result::Result<DerivationArgs, CliError> {
+    if args.iter().any(|arg| arg == "-V" || arg == "--version") {
+        return Err(CliError::Version);
+    }
+
     // A bare leading integer is the count; an optional second positional is the mnemonic.
     if let Some(first) = args.first().filter(|arg| !arg.starts_with('-')) {
-        if let Some(count) = parse_positive_int(first) {
+        if looks_like_integer(first) {
+            let count = parse_count_strict(first)?;
             let mnemonic = args
                 .get(1)
                 .filter(|arg| !arg.starts_with('-'))
@@ -77,13 +84,11 @@ pub fn parse_derivation_args(
 
     // A mnemonic followed by a bare count.
     if let (Some(first), Some(second)) = (args.first(), args.get(1)) {
-        if !first.starts_with('-') && !second.starts_with('-') {
-            if let Some(count) = parse_positive_int(second) {
-                return Ok(DerivationArgs {
-                    mnemonic: first.clone(),
-                    count,
-                });
-            }
+        if !first.starts_with('-') && !second.starts_with('-') && looks_like_integer(second) {
+            return Ok(DerivationArgs {
+                mnemonic: first.clone(),
+                count: parse_count_strict(second)?,
+            });
         }
     }
 
@@ -140,8 +145,9 @@ pub fn parse_all_types_args(
 /// Parses the `--strength` flag of the mnemonic generation tool.
 ///
 /// # Errors
-/// Returns [`CliError::Help`] for `-h`/`--help` and [`CliError::Invalid`] for
-/// anything that is not one of the five BIP39 strengths.
+/// Returns [`CliError::Help`] for `-h`/`--help`, [`CliError::Version`] for
+/// `-V`/`--version`, and [`CliError::Invalid`] for anything that is not one of
+/// the five BIP39 strengths.
 pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliError> {
     const CHOICES: [usize; 5] = [128, 160, 192, 224, 256];
 
@@ -152,6 +158,17 @@ pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliErr
         let arg = args[index].as_str();
         match arg {
             "-h" | "--help" => return Err(CliError::Help(strength_usage())),
+            "-V" | "--version" => return Err(CliError::Version),
+            "--" => {
+                return Err(CliError::Invalid(
+                    "unrecognized arguments after '--'".to_string(),
+                ));
+            }
+            "-" => {
+                return Err(CliError::Invalid(
+                    "'-' is not supported here; provide a strength value.".to_string(),
+                ));
+            }
             "-s" | "--strength" => {
                 index += 1;
                 let value = args.get(index).ok_or_else(|| {
@@ -173,28 +190,24 @@ pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliErr
     Ok(strength.unwrap_or(128))
 }
 
-/// Joins every positional argument into a single passphrase.
+/// Unwraps a parse result, handling help, version and usage errors.
 ///
-/// Brain wallets read the passphrase as one argument, but joining keeps
-/// unquoted invocations such as `brain-wallet correct horse` working.
-pub fn join_passphrase(args: &[String]) -> String {
-    args.iter()
-        .filter(|arg| !arg.starts_with('-'))
-        .cloned()
-        .collect::<Vec<String>>()
-        .join(" ")
-}
-
-/// Unwraps a parse result, handling help and usage errors.
+/// `version` is the caller crate's `env!("CARGO_PKG_VERSION")`, so the version
+/// line always names the binary the user invoked.
 ///
 /// # Panics
-/// Does not return when the outcome is [`CliError::Help`] or
-/// [`CliError::Invalid`]; it prints the message and exits instead.
-pub fn resolve<T>(program: &str, outcome: std::result::Result<T, CliError>) -> T {
+/// Does not return when the outcome is [`CliError::Help`],
+/// [`CliError::Version`] or [`CliError::Invalid`]; it prints the message and
+/// exits instead.
+pub fn resolve<T>(program: &str, version: &str, outcome: std::result::Result<T, CliError>) -> T {
     match outcome {
         Ok(value) => value,
         Err(CliError::Help(text)) => {
             println!("{text}");
+            std::process::exit(0);
+        }
+        Err(CliError::Version) => {
+            println!("{program} {version}");
             std::process::exit(0);
         }
         Err(CliError::Invalid(message)) => {
@@ -267,6 +280,19 @@ fn split_flags(
         if arg == "-h" || arg == "--help" {
             return Err(CliError::Help(usage(program, description)));
         }
+        if arg == "-V" || arg == "--version" {
+            return Err(CliError::Version);
+        }
+        if arg == "--" {
+            // End of options: every remaining token is positional.
+            positionals.extend(args[index + 1..].iter().cloned());
+            break;
+        }
+        if arg == "-" {
+            return Err(CliError::Invalid(
+                "'-' is not supported here; provide a mnemonic.".to_string(),
+            ));
+        }
 
         if COUNT_FLAGS.contains(&arg) {
             index += 1;
@@ -333,19 +359,20 @@ fn reject_repeated_count(flag_count: Option<usize>) -> std::result::Result<(), C
     Ok(())
 }
 
-fn parse_positive_int(value: &str) -> Option<usize> {
+/// Parses a positive count, rejecting zero, negatives and out-of-range values
+/// with a usage error (exit code 2) instead of silently clamping them.
+fn parse_count_strict(value: &str) -> std::result::Result<usize, CliError> {
     value
-        .parse::<i64>()
+        .parse::<usize>()
         .ok()
-        .filter(|parsed| *parsed > 0)
-        .map(|parsed| parsed as usize)
+        .filter(|parsed| *parsed >= 1)
+        .ok_or_else(|| {
+            CliError::Invalid(format!("COUNT must be a positive integer (got '{value}')"))
+        })
 }
 
 fn parse_int(value: &str) -> std::result::Result<usize, CliError> {
-    value
-        .parse::<i64>()
-        .map(|parsed| parsed.max(0) as usize)
-        .map_err(|_| CliError::Invalid(format!("invalid count value: '{value}'")))
+    parse_count_strict(value)
 }
 
 fn looks_like_integer(value: &str) -> bool {
@@ -353,28 +380,93 @@ fn looks_like_integer(value: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|char| char.is_ascii_digit())
 }
 
+/// Exit-code documentation shared by the derivation tools' `--help`.
+const EXIT_CODES_HELP: &str = "\
+exit codes:
+  0  success
+  1  runtime failure (invalid mnemonic or a derivation error)
+  2  usage error (bad arguments, invalid options or an out-of-range value)
+";
+
 fn usage(program: &str, description: &str) -> String {
     format!(
-        "usage: {program} [-h] [-n COUNT] [--count COUNT] [mnemonic]\n\n\
+        "usage: {program} [-h] [-V] [-n COUNT] [--count COUNT] [mnemonic]\n\n\
          {description}\n\n\
          positional arguments:\n  \
-         mnemonic            quoted 12- or 24-word BIP39 mnemonic; defaults to the\n                       \
-         public test mnemonic\n\n\
+         mnemonic            (STRING, optional) quoted 12- or 24-word BIP39 mnemonic;\n                       \
+         defaults to the public test mnemonic\n\n\
          options:\n  \
-         -h, --help           show this help message and exit\n  \
+         -h, --help           (flag) show this help message and exit\n  \
+         -V, --version        (flag) print '{program} <version>' and exit\n  \
          -n COUNT, --count COUNT\n                       \
-         number of addresses to derive (default: 1)\n"
+         (INTEGER, optional) number of addresses to derive (default: 1).\n                       \
+         Both --count COUNT and --count=COUNT accepted. Use -- before a\n                       \
+         mnemonic that begins with '-'. Note: -n is kept for backward\n                       \
+         compatibility although it conventionally means --dry-run.\n\n\
+         {EXIT_CODES_HELP}"
     )
 }
 
 fn strength_usage() -> String {
-    "usage: generate-mnemonic [-h] [-s {128,160,192,224,256}]\n\n\
-     Generate a BIP39 mnemonic, seed, and BIP32 root key.\n\n\
-     options:\n  \
-     -h, --help            show this help message and exit\n  \
-     -s {128,160,192,224,256}, --strength {128,160,192,224,256}\n                       \
-     Strength of the mnemonic in bits (default: 128 for 12 words, use 256 for 24 words)\n"
-        .to_string()
+    format!(
+        "usage: generate-mnemonic [-h] [-V] [-s STRENGTH] [--strength STRENGTH]\n\n\
+         Generate a BIP39 mnemonic, seed, and BIP32 root key.\n\n\
+         options:\n  \
+         -h, --help            (flag) show this help message and exit\n  \
+         -V, --version         (flag) print 'generate-mnemonic <version>' and exit\n  \
+         -s STRENGTH, --strength STRENGTH\n                       \
+         (INTEGER, optional; one of 128, 160, 192, 224, 256)\n                       \
+         Strength of the mnemonic in bits (default: 128 for 12 words,\n                       \
+         256 for 24 words). Both --strength N and --strength=N accepted.\n\n\
+         {EXIT_CODES_HELP}"
+    )
+}
+
+/// Help text for `brain-wallet`, which takes its passphrase as positional words.
+pub fn passphrase_usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [--] [PASSPHRASE ...]\n\n\
+         Derive a Bitcoin address from a BIP39-passphrase-style brain wallet.\n\n\
+         positional arguments:\n  \
+         PASSPHRASE          (STRING, optional) words of the passphrase, joined by\n                       \
+         spaces; an empty passphrase derives the well-known empty wallet\n\n\
+         options:\n  \
+         -h, --help           (flag) show this help message and exit\n  \
+         -V, --version        (flag) print '{program} <version>' and exit\n  \
+         --                   end of options; treat the rest as passphrase words\n\n\
+         {EXIT_CODES_HELP}"
+    )
+}
+
+/// Parses the passphrase words of `brain-wallet`, rejecting unknown flags so
+/// typos do not silently become part of the passphrase.
+pub fn parse_passphrase_args(
+    program: &str,
+    args: &[String],
+) -> std::result::Result<String, CliError> {
+    let mut words: Vec<String> = Vec::new();
+    let mut positional_only = false;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Err(CliError::Help(passphrase_usage(program))),
+            "-V" | "--version" => return Err(CliError::Version),
+            "--" => positional_only = true,
+            "-" => {
+                return Err(CliError::Invalid(
+                    "'-' is not supported as a passphrase word".to_string(),
+                ));
+            }
+            other if !positional_only && other.starts_with('-') => {
+                return Err(CliError::Invalid(format!(
+                    "unrecognized arguments: {other}"
+                )));
+            }
+            other => words.push(other.to_string()),
+        }
+    }
+
+    Ok(words.join(" "))
 }
 
 #[cfg(test)]
@@ -489,5 +581,55 @@ mod tests {
             256
         );
         assert!(parse_strength_args(&args(&["-s", "129"])).is_err());
+    }
+
+    #[test]
+    fn version_flag_is_recognised_by_every_parser() {
+        for flag in ["-V", "--version"] {
+            assert!(matches!(
+                parse_derivation_args("tool", "desc", &args(&[flag])),
+                Err(CliError::Version)
+            ));
+            assert!(matches!(
+                parse_all_types_args("tool", "desc", &args(&[flag])),
+                Err(CliError::Version)
+            ));
+            assert!(matches!(
+                parse_strength_args(&args(&[flag])),
+                Err(CliError::Version)
+            ));
+            assert!(matches!(
+                parse_passphrase_args("tool", &args(&[flag])),
+                Err(CliError::Version)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_bare_zero_count_is_a_usage_error() {
+        assert!(matches!(
+            parse_derivation_args("tool", "desc", &args(&["0"])),
+            Err(CliError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn double_dash_ends_option_parsing() {
+        let parsed =
+            parse_derivation_args("tool", "desc", &args(&["--", "-word"])).expect("parses");
+
+        assert_eq!(parsed.mnemonic, "-word");
+    }
+
+    #[test]
+    fn passphrase_args_reject_unknown_flags_but_accept_words() {
+        assert!(matches!(
+            parse_passphrase_args("tool", &args(&["--bogus"])),
+            Err(CliError::Invalid(_))
+        ));
+        assert_eq!(
+            parse_passphrase_args("tool", &args(&["correct", "horse"])).expect("parses"),
+            "correct horse"
+        );
     }
 }

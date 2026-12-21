@@ -34,7 +34,7 @@
 //! With `--json` the tool prints a report (txid, vsize, fee, per-input type)
 //! instead of the bare signed transaction hex.
 
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
 use std::str::FromStr;
 
@@ -526,57 +526,112 @@ fn network_name(network: Network) -> &'static str {
     }
 }
 
-fn usage(program: &str) {
-    eprintln!(
-        "Usage: {program} [--json] [JSON]
-       {program} --check-address <ADDRESS> [--json]
+/// Returns the invoked program's file name, without any directory component.
+fn program_name(args: &[String], fallback: &str) -> String {
+    args.first()
+        .map(|arg| {
+            std::path::Path::new(arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
 
-Signs P2PKH, P2WPKH, P2SH-P2WPKH and P2TR inputs. The JSON request is read
-from the first argument, or stdin when no argument is given."
-    );
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [--json | --no-json] [JSON | -]\n\
+               {program} --check-address <ADDRESS> [--json]\n\n\
+         Sign P2PKH, P2WPKH, P2SH-P2WPKH and P2TR inputs. The signed transaction\n\
+         hex (or a JSON report with --json) is written to stdout; diagnostics\n\
+         go to stderr.\n\n\
+         positional arguments:\n  \
+         JSON          (STRING, optional) request JSON; '-' or omission means stdin\n\n\
+         request JSON fields:\n  \
+         unsigned_tx_hex  (STRING, required) hex-encoded unsigned transaction\n  \
+         inputs           (ARRAY, required) one entry per transaction input:\n  \
+           private_key_wif  (STRING, required) WIF private key\n  \
+           address          (STRING, required) address the key must control\n  \
+           amount           (INTEGER, optional) satoshis spent; required for\n                            segwit and taproot inputs\n\n\
+         options:\n  \
+         -h, --help           (flag) show this help message and exit\n  \
+         -V, --version        (flag) print '{program} <version>' and exit\n  \
+         --json, --no-json    (flag pair) select or suppress the JSON report\n  \
+         --check-address ADDR (STRING) describe an address without signing\n  \
+         --                   end of options\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (signing error or invalid request data)\n\
+           2  usage error (bad arguments, options or request JSON)\n"
+    )
+}
+
+/// Reports a usage problem with exit code 2.
+fn usage_error(program: &str, message: &str) -> ExitCode {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args();
-    let program = args.next().unwrap_or_else(|| "sign-tx".to_string());
+    let all_args: Vec<String> = std::env::args().collect();
+    let program = program_name(&all_args, "sign-tx");
 
     let mut json = false;
-    let mut check = None;
-    let mut request_arg = None;
+    let mut check: Option<String> = None;
+    let mut request_arg: Option<String> = None;
+    let mut after_terminator = false;
 
-    let rest: Vec<String> = args.collect();
+    let rest: Vec<String> = all_args.into_iter().skip(1).collect();
     let mut index = 0;
     while index < rest.len() {
-        match rest[index].as_str() {
-            "--json" => {
-                json = true;
-                index += 1;
-            }
-            "--check-address" => {
-                let value = match rest.get(index + 1) {
-                    Some(value) => value.clone(),
-                    None => {
-                        eprintln!("error: --check-address requires an address");
-                        return ExitCode::from(1);
-                    }
-                };
-                check = Some(value);
-                index += 2;
-            }
-            "-h" | "--help" => {
-                usage(&program);
-                return ExitCode::SUCCESS;
-            }
-            other if request_arg.is_none() => {
-                request_arg = Some(other.to_string());
-                index += 1;
-            }
-            other => {
-                eprintln!("error: unexpected argument: {other}");
-                usage(&program);
-                return ExitCode::from(1);
+        let arg = rest[index].as_str();
+        if !after_terminator {
+            match arg {
+                "-h" | "--help" => {
+                    println!("{}", usage(&program));
+                    return ExitCode::SUCCESS;
+                }
+                "-V" | "--version" => {
+                    println!("{} {}", program, env!("CARGO_PKG_VERSION"));
+                    return ExitCode::SUCCESS;
+                }
+                "--json" => {
+                    json = true;
+                    index += 1;
+                    continue;
+                }
+                "--no-json" => {
+                    json = false;
+                    index += 1;
+                    continue;
+                }
+                "--check-address" => {
+                    let value = match rest.get(index + 1) {
+                        Some(value) => value.clone(),
+                        None => {
+                            return usage_error(&program, "--check-address requires an address")
+                        }
+                    };
+                    check = Some(value);
+                    index += 2;
+                    continue;
+                }
+                "--" => {
+                    after_terminator = true;
+                    index += 1;
+                    continue;
+                }
+                other if other.starts_with('-') && other != "-" => {
+                    return usage_error(&program, &format!("unrecognized arguments: {other}"));
+                }
+                _ => {}
             }
         }
+        if request_arg.is_some() {
+            return usage_error(&program, "only one JSON argument is accepted (see --help)");
+        }
+        request_arg = Some(arg.to_string());
+        index += 1;
     }
 
     // Mainnet only, matching the rest of the toolkit.
@@ -598,32 +653,25 @@ fn main() -> ExitCode {
                 });
                 ExitCode::SUCCESS
             }
-            Err(error) => {
-                eprintln!("error: {error}");
-                ExitCode::from(1)
-            }
+            Err(error) => usage_error(&program, &error),
         };
     }
 
     let raw = match request_arg {
+        Some(ref raw) if raw == "-" => match read_stdin(&program) {
+            Ok(value) => value,
+            Err(code) => return code,
+        },
         Some(raw) => raw,
-        None => {
-            let mut buffer = String::new();
-            if let Err(error) = std::io::stdin().read_to_string(&mut buffer) {
-                eprintln!("error: failed to read stdin: {error}");
-                return ExitCode::from(1);
-            }
-            buffer
-        }
+        None => match read_stdin(&program) {
+            Ok(value) => value,
+            Err(code) => return code,
+        },
     };
 
     let request: SignTxRequest = match serde_json::from_str(&raw) {
         Ok(request) => request,
-        Err(error) => {
-            eprintln!("error: invalid request JSON: {error}");
-            usage(&program);
-            return ExitCode::from(1);
-        }
+        Err(error) => return usage_error(&program, &format!("invalid request JSON: {error}")),
     };
 
     match sign_transaction(&request, network) {
@@ -636,6 +684,22 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// Reads the request from stdin, refusing to block on an interactive terminal.
+fn read_stdin(program: &str) -> std::result::Result<String, ExitCode> {
+    if std::io::stdin().is_terminal() {
+        return Err(usage_error(
+            program,
+            "no JSON given; pass an argument or pipe input (see --help)",
+        ));
+    }
+    let mut buffer = String::new();
+    if let Err(error) = std::io::stdin().read_to_string(&mut buffer) {
+        eprintln!("error: failed to read stdin: {error}");
+        return Err(ExitCode::from(1));
+    }
+    Ok(buffer)
 }
 
 fn print_report<T: Serialize>(report: &T, json: bool, text: impl FnOnce() -> String) {

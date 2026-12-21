@@ -16,6 +16,7 @@ fn main() {
     let program = cli::program_name();
     let options = cli::resolve(
         &program,
+        env!("CARGO_PKG_VERSION"),
         cli::parse_all_types_args(&program, DESCRIPTION, &cli::argv()),
     );
 

@@ -108,6 +108,8 @@ pub struct WalletOptions {
     pub testnet: bool,
     /// Omit private keys from the Electrum files.
     pub watch_only: bool,
+    /// Print per-item progress to stderr; warnings are always printed.
+    pub verbose: bool,
 }
 
 impl Default for WalletOptions {
@@ -120,6 +122,7 @@ impl Default for WalletOptions {
             account: 0,
             testnet: false,
             watch_only: false,
+            verbose: false,
         }
     }
 }
@@ -129,31 +132,52 @@ impl Default for WalletOptions {
 /// `--testnet`, `--watch-only`).
 ///
 /// # Errors
-/// Returns [`CliError::Help`] for `-h`/`--help` and [`CliError::Invalid`] for
-/// unknown flags, missing values or a non-numeric `--account`.
+/// Returns [`CliError::Help`] for `-h`/`--help`, [`CliError::Version`] for
+/// `-V`/`--version`, and [`CliError::Invalid`] for unknown flags, missing
+/// values or an out-of-range `--account`.
 pub fn parse_args(program: &str, args: &[String]) -> std::result::Result<WalletOptions, CliError> {
     let mut options = WalletOptions::default();
     let mut input_set = false;
+    let mut positional_only = false;
     let mut index = 0;
 
     while index < args.len() {
         let arg = args[index].as_str();
+        if arg == "--" {
+            positional_only = true;
+            index += 1;
+            continue;
+        }
+        if positional_only {
+            return Err(CliError::Invalid(format!("unrecognized arguments: {arg}")));
+        }
+
         match arg {
             "-h" | "--help" => return Err(CliError::Help(usage(program))),
+            "-V" | "--version" => return Err(CliError::Version),
+            "-v" | "--verbose" => options.verbose = true,
             "--testnet" => options.testnet = true,
+            "--no-testnet" => options.testnet = false,
             "--watch-only" => options.watch_only = true,
-            "--input" | "--outdir" | "--passphrase" | "--account" | "--key" => {
+            "--no-watch-only" => options.watch_only = false,
+            "--input" | "--outdir" | "--output" | "-o" | "--passphrase" | "--account" | "--key" => {
                 index += 1;
                 let value = args.get(index).ok_or_else(|| {
                     CliError::Invalid(format!("argument {arg}: expected one argument"))
                 })?;
-                if arg == "--input" {
+                // `-o` and `--output` are aliases for the output directory.
+                let flag = match arg {
+                    "-o" | "--output" => "--outdir",
+                    other => other,
+                };
+                if flag == "--input" {
                     input_set = true;
                 }
-                apply_value(&mut options, arg, value)?;
+                apply_value(&mut options, flag, value)?;
             }
             other => match inline_value(other) {
                 Some((flag, value)) => {
+                    let flag = if flag == "--output" { "--outdir" } else { flag };
                     if flag == "--input" {
                         input_set = true;
                     }
@@ -180,7 +204,14 @@ pub fn parse_args(program: &str, args: &[String]) -> std::result::Result<WalletO
 
 /// Extracts the value of `--flag=value` style arguments.
 fn inline_value(arg: &str) -> Option<(&str, &str)> {
-    const VALUE_FLAGS: [&str; 5] = ["--input", "--outdir", "--passphrase", "--account", "--key"];
+    const VALUE_FLAGS: [&str; 6] = [
+        "--input",
+        "--outdir",
+        "--output",
+        "--passphrase",
+        "--account",
+        "--key",
+    ];
 
     for flag in VALUE_FLAGS {
         if let Some(rest) = arg.strip_prefix(flag) {
@@ -204,9 +235,17 @@ fn apply_value(
         "--outdir" => options.outdir = PathBuf::from(value),
         "--passphrase" => options.passphrase = value.to_string(),
         "--account" => {
-            options.account = value.parse::<u32>().map_err(|_| {
+            let account = value.parse::<u32>().map_err(|_| {
                 CliError::Invalid(format!("argument --account: invalid int value: '{value}'"))
             })?;
+            // BIP32 hardened indices add 2^31 to the account number, so larger
+            // values would overflow during derivation.
+            if account > 2_147_483_647 {
+                return Err(CliError::Invalid(
+                    "argument --account: must be at most 2147483647".to_string(),
+                ));
+            }
+            options.account = account;
         }
         _ => unreachable!("only value flags are dispatched here"),
     }
@@ -217,21 +256,33 @@ fn apply_value(
 fn usage(program: &str) -> String {
     let indent = " ".repeat(8 + program.len());
     format!(
-        "usage: {program} [-h] [--input INPUT] [--key KEY] [--outdir OUTDIR]\n\
-         {indent}[--passphrase PASSPHRASE] [--account ACCOUNT]\n\
-         {indent}[--testnet] [--watch-only]\n\n\
-         Generate Electrum / BTCPay importable wallets from BIP39 seeds.\n\n\
+        "usage: {program} [-h] [-V] [-v] [--input INPUT] [--key KEY] [--outdir OUTDIR]\n\
+         {indent}[-o OUTPUT] [--passphrase PASSPHRASE] [--account ACCOUNT]\n\
+         {indent}[--testnet | --no-testnet] [--watch-only | --no-watch-only]\n\n\
+         Generate Electrum / BTCPay importable wallets from BIP39 seeds.\n\
+         Warnings go to stderr; per-item progress needs -v. stdout is empty.\n\n\
          options:\n  \
-         -h, --help            show this help message and exit\n  \
-         --input INPUT         seed file (default: {DEFAULT_INPUT})\n  \
-         --key KEY             inline key: BIP39 mnemonic, BIP32 master key\n                        \
-         (xprv...) or WIF private key; overrides --input\n  \
-         --outdir OUTDIR       output directory (default: {DEFAULT_OUTDIR})\n  \
+         -h, --help            (flag) show this help message and exit\n  \
+         -V, --version         (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose         (flag) print per-item progress to stderr\n  \
+         --input INPUT         (STRING, optional) seed file (default: {DEFAULT_INPUT})\n  \
+         --key KEY             (STRING, optional) inline key: BIP39 mnemonic,\n                        \
+         BIP32 master key (xprv...) or WIF private key; overrides --input\n  \
+         --outdir OUTDIR, -o OUTPUT, --output OUTPUT\n                        \
+         (STRING, optional) output directory (default: {DEFAULT_OUTDIR});\n                        \
+         both --output DIR and --output=DIR accepted\n  \
          --passphrase PASSPHRASE\n                        \
-         optional BIP39 passphrase applied to all seeds\n  \
-         --account ACCOUNT     account index (default: 0)\n  \
-         --testnet             use testnet coin type / key versions\n  \
-         --watch-only          omit private keys from Electrum files"
+         (STRING, optional) BIP39 passphrase applied to all seeds\n  \
+         --account ACCOUNT     (INTEGER, optional) account index, 0..2147483647\n                        \
+         (default: 0)\n  \
+         --testnet, --no-testnet\n                        \
+         (flag pair, optional) use testnet coin type / key versions\n  \
+         --watch-only, --no-watch-only\n                        \
+         (flag pair, optional) omit private keys from Electrum files\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (I/O or derivation error)\n\
+           2  usage error (bad arguments, invalid options or an out-of-range value)\n"
     )
 }
 
@@ -291,14 +342,14 @@ fn run_seed_file(options: &WalletOptions) -> Result<RunReport> {
 
     for (line_number, phrase) in read_mnemonics(&content) {
         if !seen.insert(phrase.clone()) {
-            println!("[line {line_number}] duplicate seed, skipping");
+            eprintln!("[line {line_number}] duplicate seed, skipping");
             continue;
         }
 
         let parsed = match mnemonic::parse(&phrase) {
             Ok(parsed) => parsed,
             Err(_) => {
-                println!(
+                eprintln!(
                     "[line {line_number}] invalid BIP39 mnemonic (bad word or checksum), \
                      skipping"
                 );
@@ -374,9 +425,13 @@ fn run_inline_key(key: &str, options: &WalletOptions) -> Result<RunReport> {
             } else {
                 "testnet"
             };
-            println!("[key] wif #01  {network}");
+            if options.verbose {
+                eprintln!("[key] wif #01  {network}");
+            }
             let file_name = write_imported_wallet(&key, &options.outdir)?;
-            println!("    imported: wrote {file_name}");
+            if options.verbose {
+                eprintln!("    imported: wrote {file_name}");
+            }
 
             Ok(RunReport {
                 items: 1,
@@ -402,10 +457,12 @@ fn derive_and_write_wallets(
 ) -> Result<()> {
     let wallets = derive_account_wallets(master, options.testnet, options.account)?;
 
-    println!(
-        "{label} {noun} #{seed_counter:02}  fingerprint {}",
-        wallets.fingerprint
-    );
+    if options.verbose {
+        eprintln!(
+            "{label} {noun} #{seed_counter:02}  fingerprint {}",
+            wallets.fingerprint
+        );
+    }
 
     for account in &wallets.accounts {
         let scheme = account.scheme;
@@ -420,9 +477,11 @@ fn derive_and_write_wallets(
             &options.outdir.join(&file_name),
             &json::to_string_pretty(&wallet, 4),
         )?;
-        println!("    BIP{}: wrote {file_name}", scheme.purpose);
+        if options.verbose {
+            eprintln!("    BIP{}: wrote {file_name}", scheme.purpose);
+        }
         if let Some(warning) = scheme.electrum_warning {
-            println!("             WARNING: {warning}");
+            eprintln!("             WARNING: {warning}");
         }
 
         entries.push(BtcpayEntry {

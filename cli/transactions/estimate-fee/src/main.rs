@@ -1,5 +1,5 @@
 use reqwest::blocking::Client;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
 use std::process;
@@ -33,7 +33,7 @@ fn http_timeout() -> u64 {
         .unwrap_or(30)
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Serialize, Debug)]
 struct FeeEstimates {
     #[serde(flatten)]
     estimates: HashMap<String, f64>,
@@ -63,59 +63,136 @@ fn fetch_estimates(client: &Client, roots: &[String]) -> Result<FeeEstimates, St
     Err(last_error)
 }
 
+/// Returns the invoked program's file name, without any directory component.
+fn program_name(args: &[String], fallback: &str) -> String {
+    args.first()
+        .map(|arg| {
+            std::path::Path::new(arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [-v] [--] [BLOCKS]\n\n\
+         Fetch Bitcoin fee estimates (sat/vbyte) from the Blockstream Esplora API.\n\
+         With BLOCKS, only that confirmation target is printed as a single number;\n\
+         otherwise all targets are printed as a JSON object. Human-readable detail\n\
+         goes to stderr with --verbose.\n\n\
+         positional arguments:\n  \
+         BLOCKS        (INTEGER, optional) confirmation target, e.g. 1, 3, 6, 12, 25\n\n\
+         options:\n  \
+         -h, --help    (flag) show this help message and exit\n  \
+         -V, --version (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose (flag) print a human-readable summary to stderr\n  \
+         --            end of options\n\n\
+         environment:\n  \
+         BTCX_API_URL      comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_HTTP_TIMEOUT HTTP timeout in seconds (default: 30)\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (network, HTTP or API error)\n\
+           2  usage error (bad arguments or an invalid BLOCKS value)\n"
+    )
+}
+
+fn usage_error(program: &str, message: &str) -> ! {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    process::exit(2);
+}
+
+fn runtime_error(message: &str) -> ! {
+    eprintln!("Error: {message}");
+    process::exit(1);
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let program = program_name(&args, "estimate-fee");
 
-    if args.len() > 2 {
-        eprintln!("Usage: {} [blocks]", args[0]);
-        eprintln!("  blocks: (optional) target confirmation blocks (e.g., 1, 3, 6, 12, 25)");
-        process::exit(1);
+    let mut verbose = false;
+    let mut after_terminator = false;
+    let mut positionals: Vec<String> = Vec::new();
+    for arg in args.iter().skip(1) {
+        if !after_terminator {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!("{}", usage(&program));
+                    return;
+                }
+                "-V" | "--version" => {
+                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                    return;
+                }
+                "-v" | "--verbose" => {
+                    verbose = true;
+                    continue;
+                }
+                "--" => {
+                    after_terminator = true;
+                    continue;
+                }
+                other if other.starts_with('-') => {
+                    usage_error(&program, &format!("unrecognized arguments: {other}"));
+                }
+                _ => {}
+            }
+        }
+        positionals.push(arg.clone());
     }
 
-    let target_blocks: Option<u32> = args.get(1).and_then(|s| s.parse().ok());
+    if positionals.len() > 1 {
+        usage_error(&program, "at most one BLOCKS target may be given");
+    }
+    let target_blocks: Option<u32> = positionals.first().map(|value| {
+        value.parse().unwrap_or_else(|_| {
+            usage_error(&program, &format!("invalid BLOCKS target: '{value}'"));
+        })
+    });
 
     let client = match Client::builder()
         .timeout(Duration::from_secs(http_timeout()))
         .build()
     {
         Ok(client) => client,
-        Err(error) => {
-            eprintln!("Error creating HTTP client: {error}");
-            process::exit(1);
-        }
+        Err(error) => runtime_error(&format!("failed to create HTTP client: {error}")),
     };
 
-    let fee_estimates = match fetch_estimates(&client, &api_roots()) {
+    let estimates = match fetch_estimates(&client, &api_roots()) {
         Ok(estimates) => estimates,
-        Err(error) => {
-            eprintln!("Error: {error} - Failed to fetch fee estimates");
-            process::exit(1);
-        }
+        Err(error) => runtime_error(&format!("{error} - failed to fetch fee estimates")),
     };
 
     if let Some(target) = target_blocks {
-        // Show fee for a specific target
-        let target_key = target.to_string();
-        if let Some(fee_rate) = fee_estimates.estimates.get(&target_key) {
-            // Convert from sat/vByte (the API returns sat/vByte)
-            println!(
-                "Fee estimate for {} blocks: {:.1} sat/vByte",
-                target, fee_rate
-            );
-        } else {
-            eprintln!("No fee estimate available for {} blocks", target);
-            process::exit(1);
+        match estimates.estimates.get(&target.to_string()) {
+            Some(fee_rate) => {
+                println!("{fee_rate}");
+                if verbose {
+                    eprintln!("Fee estimate for {target} blocks: {fee_rate:.1} sat/vByte");
+                }
+            }
+            None => usage_error(
+                &program,
+                &format!("no fee estimate available for {target} blocks"),
+            ),
         }
     } else {
-        // Show all fee estimates
-        println!("Fee estimates (sat/vByte):");
-        let mut sorted_keys: Vec<&String> = fee_estimates.estimates.keys().collect();
-        sorted_keys.sort_by_key(|k| k.parse::<u32>().unwrap_or(0));
-        for key in sorted_keys {
-            if let Ok(blocks) = key.parse::<u32>() {
-                let fee_rate = fee_estimates.estimates.get(key).unwrap();
-                println!("  {:>3} blocks: {:.1} sat/vByte", blocks, fee_rate);
+        if verbose {
+            eprintln!("Fee estimates (sat/vByte):");
+            let mut keys: Vec<&String> = estimates.estimates.keys().collect();
+            keys.sort_by_key(|key| key.parse::<u32>().unwrap_or(0));
+            for key in keys {
+                if let Some(fee_rate) = estimates.estimates.get(key) {
+                    eprintln!("  {key:>3} blocks: {fee_rate:.1} sat/vByte");
+                }
             }
+        }
+        match serde_json::to_string_pretty(&estimates) {
+            Ok(json) => println!("{json}"),
+            Err(error) => runtime_error(&format!("failed to serialize estimates: {error}")),
         }
     }
 }

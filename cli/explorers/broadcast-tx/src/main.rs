@@ -2,6 +2,7 @@ use reqwest::blocking::Client;
 use reqwest::header::RETRY_AFTER;
 use reqwest::StatusCode;
 use std::env;
+use std::io::Read;
 use std::process;
 use std::thread::sleep;
 use std::time::Duration;
@@ -109,18 +110,127 @@ fn broadcast(client: &Client, roots: &[String], tx_hex: &str) -> Result<String, 
     Err(last_error)
 }
 
+/// Returns the invoked program's file name, without any directory component.
+fn program_name(args: &[String], fallback: &str) -> String {
+    args.first()
+        .map(|arg| {
+            std::path::Path::new(arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [-v] [-n] [--] <signed_transaction_hex>\n\n\
+         Broadcast a signed Bitcoin transaction to the Blockstream Esplora API.\n\
+         Only the resulting txid is written to stdout; progress and warnings go\n\
+         to stderr.\n\n\
+         positional arguments:\n  \
+         signed_transaction_hex  (STRING, required) hex-encoded transaction, or\n                              \
+         '-' to read it from stdin\n\n\
+         options:\n  \
+         -h, --help     (flag) show this help message and exit\n  \
+         -V, --version  (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose  (flag) print a success confirmation to stderr\n  \
+         -n, --dry-run  (flag) validate the transaction but do not broadcast\n  \
+         --             end of options\n\n\
+         environment:\n  \
+         BTCX_API_URL     comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_HTTP_TIMEOUT  HTTP timeout in seconds (default: 30)\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (network, HTTP or API error)\n\
+           2  usage error (bad arguments or invalid transaction hex)\n"
+    )
+}
+
+fn usage_error(program: &str, message: &str) -> ! {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    process::exit(2);
+}
+
+fn runtime_error(message: &str) -> ! {
+    eprintln!("Error: {message}");
+    process::exit(1);
+}
+
+fn valid_hex(value: &str) -> bool {
+    !value.is_empty()
+        && value.len().is_multiple_of(2)
+        && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let program = program_name(&args, "broadcast-tx");
 
-    if args.len() != 2 {
-        eprintln!("Usage: {} <signed_transaction_hex>", args[0]);
-        process::exit(1);
+    let mut verbose = false;
+    let mut dry_run = false;
+    let mut after_terminator = false;
+    let mut positionals: Vec<String> = Vec::new();
+
+    for arg in args.iter().skip(1) {
+        if !after_terminator {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!("{}", usage(&program));
+                    return;
+                }
+                "-V" | "--version" => {
+                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                    return;
+                }
+                "-v" | "--verbose" => {
+                    verbose = true;
+                    continue;
+                }
+                "-n" | "--dry-run" => {
+                    dry_run = true;
+                    continue;
+                }
+                "--" => {
+                    after_terminator = true;
+                    continue;
+                }
+                other if other.starts_with('-') && other != "-" => {
+                    usage_error(&program, &format!("unrecognized arguments: {other}"));
+                }
+                _ => {}
+            }
+        }
+        positionals.push(arg.clone());
     }
 
-    let tx_hex = args[1].trim();
-    if tx_hex.is_empty() {
-        eprintln!("Error: transaction hex cannot be empty");
-        process::exit(1);
+    if positionals.len() != 1 {
+        usage_error(&program, "exactly one signed transaction hex is required");
+    }
+
+    let tx_hex = if positionals[0] == "-" {
+        let mut buffer = String::new();
+        if let Err(error) = std::io::stdin().read_to_string(&mut buffer) {
+            usage_error(&program, &format!("failed to read stdin: {error}"));
+        }
+        buffer.trim().to_string()
+    } else {
+        positionals[0].trim().to_string()
+    };
+
+    if !valid_hex(&tx_hex) {
+        usage_error(
+            &program,
+            "transaction hex must be a non-empty, even-length hex string",
+        );
+    }
+
+    if dry_run {
+        eprintln!(
+            "Dry run: validated {}-byte transaction; not broadcast.",
+            tx_hex.len() / 2
+        );
+        return;
     }
 
     let client = match Client::builder()
@@ -128,20 +238,16 @@ fn main() {
         .build()
     {
         Ok(client) => client,
-        Err(error) => {
-            eprintln!("Error creating HTTP client: {error}");
-            process::exit(1);
-        }
+        Err(error) => runtime_error(&format!("failed to create HTTP client: {error}")),
     };
 
-    match broadcast(&client, &api_roots(), tx_hex) {
+    match broadcast(&client, &api_roots(), &tx_hex) {
         Ok(txid) => {
-            println!("Transaction broadcasted successfully!");
-            println!("Transaction ID (txid): {}", txid.trim());
+            if verbose {
+                eprintln!("Transaction broadcast successfully.");
+            }
+            println!("{}", txid.trim());
         }
-        Err(error) => {
-            eprintln!("Error: {error} - Failed to broadcast transaction");
-            process::exit(1);
-        }
+        Err(error) => runtime_error(&format!("{error} - failed to broadcast transaction")),
     }
 }

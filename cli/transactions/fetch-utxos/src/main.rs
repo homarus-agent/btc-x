@@ -3,7 +3,6 @@ use reqwest::header::RETRY_AFTER;
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use std::env;
-use std::io;
 use std::process;
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -187,15 +186,94 @@ fn fetch_utxos(client: &Client, roots: &[String], address: &str) -> Result<Vec<U
     Err(last_error)
 }
 
-fn main() -> io::Result<()> {
-    let args: Vec<String> = env::args().collect();
+/// Returns the invoked program's file name, without any directory component.
+fn program_name(args: &[String], fallback: &str) -> String {
+    args.first()
+        .map(|arg| {
+            std::path::Path::new(arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
 
-    if args.len() != 2 {
-        eprintln!("Usage: {} <address>", args[0]);
-        process::exit(1);
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [--] <address>\n\n\
+         Fetch the UTXO set for one Bitcoin address from the Blockstream Esplora\n\
+         API. A single JSON report is written to stdout; warnings and errors go\n\
+         to stderr.\n\n\
+         positional arguments:\n  \
+         address       (STRING, required) mainnet Bitcoin address\n\n\
+         options:\n  \
+         -h, --help    (flag) show this help message and exit\n  \
+         -V, --version (flag) print '{program} <version>' and exit\n  \
+         --            end of options\n\n\
+         environment:\n  \
+         BTCX_API_URL               comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_HTTP_TIMEOUT          HTTP timeout in seconds (default: 30)\n  \
+         BTCX_HTTP_RETRIES          retry attempts per endpoint (default: 3)\n  \
+         BTCX_HTTP_BACKOFF_MS       initial backoff in milliseconds (default: 500)\n  \
+         BTCX_HTTP_MAX_BACKOFF_MS   maximum backoff in milliseconds (default: 30000)\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (network, HTTP or API error)\n\
+           2  usage error (bad arguments or an invalid address)\n"
+    )
+}
+
+fn usage_error(program: &str, message: &str) -> ! {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    process::exit(2);
+}
+
+/// Rejects obviously malformed addresses before any network call. Full script
+/// validation is left to the API; this catches typos and option-like tokens.
+fn valid_address(address: &str) -> bool {
+    !address.is_empty()
+        && !address.chars().any(char::is_whitespace)
+        && (14..=90).contains(&address.len())
+        && address.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let program = program_name(&args, "fetch-utxos");
+
+    let mut after_terminator = false;
+    let mut positionals: Vec<String> = Vec::new();
+    for arg in args.iter().skip(1) {
+        if !after_terminator {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!("{}", usage(&program));
+                    return;
+                }
+                "-V" | "--version" => {
+                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                    return;
+                }
+                "--" => {
+                    after_terminator = true;
+                    continue;
+                }
+                other if other.starts_with('-') => {
+                    usage_error(&program, &format!("unrecognized arguments: {other}"));
+                }
+                _ => {}
+            }
+        }
+        positionals.push(arg.clone());
     }
 
-    let address = args[1].trim();
+    if positionals.len() != 1 {
+        usage_error(&program, "exactly one address is required");
+    }
+    let address = positionals[0].trim();
+    if !valid_address(address) {
+        usage_error(&program, &format!("invalid Bitcoin address: '{address}'"));
+    }
     let roots = api_roots();
 
     let client = match Client::builder()
@@ -215,12 +293,16 @@ fn main() -> io::Result<()> {
                 style: STYLE,
                 utxos,
             };
-            let json = serde_json::to_string_pretty(&report).map_err(io::Error::other)?;
-            println!("{json}");
-            Ok(())
+            match serde_json::to_string_pretty(&report) {
+                Ok(json) => println!("{json}"),
+                Err(error) => {
+                    eprintln!("Error serializing report: {error}");
+                    process::exit(1);
+                }
+            }
         }
         Err(error) => {
-            eprintln!("Error: {error} - Failed to fetch UTXOs for address {address}");
+            eprintln!("Error: {error} - failed to fetch UTXOs for address {address}");
             process::exit(1);
         }
     }

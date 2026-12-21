@@ -6,7 +6,11 @@
 use btcx_gen::{cli, mnemonic};
 
 fn main() {
-    let strength = cli::resolve(&cli::program_name(), cli::parse_strength_args(&cli::argv()));
+    let strength = cli::resolve(
+        &cli::program_name(),
+        env!("CARGO_PKG_VERSION"),
+        cli::parse_strength_args(&cli::argv()),
+    );
 
     cli::print_json(mnemonic::generate_report(strength), 4);
 }

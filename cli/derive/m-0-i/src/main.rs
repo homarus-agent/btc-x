@@ -17,6 +17,7 @@ fn main() {
     let program = cli::program_name();
     let options = cli::resolve(
         &program,
+        env!("CARGO_PKG_VERSION"),
         cli::parse_derivation_args(&program, DESCRIPTION, &cli::argv()),
     );
     let report = SPEC.run(&options.mnemonic, BIP39_PASSPHRASE, options.count);

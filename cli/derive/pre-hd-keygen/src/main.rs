@@ -14,37 +14,46 @@ fn main() {
     let program = cli::program_name();
     let args = cli::argv();
 
-    if let Some(first) = args.first() {
-        match first.as_str() {
-            "-h" | "--help" => {
-                println!("{}", usage(&program));
-                return;
-            }
-            "--selftest" => {
-                std::process::exit(run_selftest());
-            }
-            _ => {}
-        }
+    // Help, version and the self test are global flags: they work in any
+    // position, not just as the first argument.
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        println!("{}", usage(&program));
+        return;
+    }
+    if args.iter().any(|arg| arg == "-V" || arg == "--version") {
+        println!("{} {}", program, env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.iter().any(|arg| arg == "--selftest") {
+        std::process::exit(run_selftest());
+    }
 
-        if args.len() > 1 {
-            eprintln!(
-                "{program}: error: unrecognized arguments: {}",
-                args[1..].join(" ")
-            );
+    // `--` ends option parsing; at most one positional key is accepted.
+    let mut positional: Option<&str> = None;
+    let mut after_terminator = false;
+    for arg in &args {
+        if !after_terminator && arg == "--" {
+            after_terminator = true;
+            continue;
+        }
+        if (!after_terminator && arg.starts_with('-')) || positional.is_some() {
+            eprintln!("{program}: error: unrecognized arguments: {arg}");
             eprintln!("Try '{program} --help' for more information.");
             std::process::exit(2);
         }
+        positional = Some(arg);
+    }
 
-        match keygen_01::parse_secret(first) {
+    match positional {
+        Some(key) => match keygen_01::parse_secret(key) {
             Ok(secret) => cli::print_json(keygen_01::build(&secret), 2),
             Err(error) => {
                 eprintln!("{program}: error: {error}");
                 eprintln!("Try '{program} --help' for more information.");
                 std::process::exit(2);
             }
-        }
-    } else {
-        cli::print_json(keygen_01::generate(), 2);
+        },
+        None => cli::print_json(keygen_01::generate(), 2),
     }
 }
 
@@ -81,13 +90,19 @@ fn run_selftest() -> i32 {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [--selftest] [PRIVATE_KEY_HEX]\n\n\
+        "usage: {program} [-h] [-V] [--selftest] [--] [PRIVATE_KEY_HEX]\n\n\
          Generate or convert a Bitcoin v0.1 style key (uncompressed pubkey, P2PKH).\n\n\
          positional arguments:\n  \
-         PRIVATE_KEY_HEX  optional 64-hex private key; a random key is generated\n                   \
-         when omitted\n\n\
+         PRIVATE_KEY_HEX  (STRING, optional) 64-hex private key; a random key\n                   \
+         is generated when omitted\n\n\
          options:\n  \
-         -h, --help       show this help message and exit\n  \
-         --selftest       verify against the private key 1 test vector\n"
+         -h, --help       (flag) show this help message and exit\n  \
+         -V, --version    (flag) print '{program} <version>' and exit\n  \
+         --selftest       (flag) verify against the private key 1 test vector\n  \
+         --               end of options\n\n\
+         exit codes:\n\
+           0  success (self test passed)\n\
+           1  runtime failure (self test failed or an internal error)\n\
+           2  usage error (bad arguments, invalid options or a bad key)\n"
     )
 }

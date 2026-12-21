@@ -10,7 +10,11 @@ use btcx_gen::{cli, wallets};
 
 fn main() {
     let program = cli::program_name();
-    let options = cli::resolve(&program, wallets::parse_args(&program, &cli::argv()));
+    let options = cli::resolve(
+        &program,
+        env!("CARGO_PKG_VERSION"),
+        wallets::parse_args(&program, &cli::argv()),
+    );
 
     let report = match wallets::run(&options) {
         Ok(report) => report,
@@ -20,14 +24,16 @@ fn main() {
         }
     };
 
-    println!();
-    println!(
-        "Done. {} {}(s) processed, output in '{}/'.",
-        report.items,
-        report.item,
-        options.outdir.display()
-    );
+    if options.verbose {
+        eprintln!();
+        eprintln!(
+            "Done. {} {}(s) processed, output in '{}/'.",
+            report.items,
+            report.item,
+            options.outdir.display()
+        );
+    }
     if !options.watch_only {
-        println!("NOTE: Electrum files contain private keys. Handle them accordingly.");
+        eprintln!("NOTE: Electrum files contain private keys. Handle them accordingly.");
     }
 }

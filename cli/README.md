@@ -63,6 +63,39 @@ The build script supports several options:
 
 ```
 
+### CLI conventions
+
+All tools follow [CLI_CONVENTIONS.md](CLI_CONVENTIONS.md):
+
+- **Help and version:** every tool supports `-h`/`--help` (usage, parameter
+  types, and exit codes on stdout) and `-V`/`--version` (a single
+  `name version` line on stdout).
+- **Options:** long options are primary; value-taking options accept both
+  `--option VALUE` and `--option=VALUE`. `--` ends option parsing and `-` means
+  stdin or stdout where input/output is supported.
+- **Streams:** results and data go to stdout only; progress, warnings and
+  diagnostics go to stderr. Human-readable detail is opt-in with `-v`/`--verbose`.
+- **Exit codes:** `0` success, `1` runtime failure, `2` usage error (bad
+  arguments, invalid options or values). The meaning of each code is listed in
+  every tool's `--help`.
+- **Compatibility exception:** the derivation tools (`m-*` and
+  `all-address-types`) keep `-n` for the address count, even though
+  `-n`/`--dry-run` is a conventional meaning. Use `--count N` (or `--count=N`)
+  for unambiguous scripts.
+
+Tool-specific notes:
+
+- `gen-wallets` writes its progress and warnings to stderr; stdout is empty.
+- `blockstream-tx` writes one JSON document to stdout; use `-v` to send the
+  human-readable summary to stderr.
+- `broadcast-tx` writes only the resulting txid to stdout; `-n`/`--dry-run`
+  validates the hex without broadcasting, and `-` reads the transaction from
+  stdin.
+- `estimate-fee BLOCKS` prints a single fee rate; with no argument it prints a
+  JSON object of all targets. `-v` adds a human summary on stderr.
+- `create-tx` accepts optional `key=value` parameters (for example
+  `fee_rate=10 rbf=true`) in addition to the full JSON request.
+
 ### Basic Usage
 
 ```bash
@@ -267,7 +300,8 @@ the CLI parsing.
 - Options include `fee_rate`, `change_address`, `coin_selection`, `rbf`,
   `lock_time`, `version`, `dust_limit`, `min_change`, `shuffle_inputs`, and
   `shuffle_outputs`
-- Returns the hex-encoded transaction
+- Returns the hex-encoded transaction on stdout
+- Optional fields can be set with `key=value` parameters in addition to JSON
 
 ### Sign Transaction (`transactions/sign-tx/`)
 
@@ -315,7 +349,8 @@ the CLI parsing.
 
 - CLI tool to estimate Bitcoin transaction fees
 - Queries fee estimation APIs for current network conditions
-- Provides fee estimates for different confirmation targets
+- Provides fee estimates for different confirmation targets: a single number with
+  `BLOCKS`, or a JSON object of all targets with no argument
 - `BTCX_API_URL` and `BTCX_HTTP_TIMEOUT` work here too
 
 ### explorers/ — Blockstream API queries
@@ -333,13 +368,15 @@ the CLI parsing.
 - CLI tool to look up Bitcoin transaction details by txid
 - Queries Blockstream API for transaction information
 - Displays transaction details: inputs, outputs, fees, confirmation status
-- Outputs both human-readable format and JSON with a `style` marker
+- Outputs a single JSON document with a `style` marker to stdout; `-v` sends a
+  human-readable summary to stderr
 
 #### Broadcast Transaction (`explorers/broadcast-tx/`)
 
 - CLI tool to broadcast signed Bitcoin transactions to the network
 - Submits transaction hex to Blockstream API
-- Returns transaction ID (txid) upon successful broadcast
+- Writes only the transaction ID (txid) to stdout on success
+- `-n`/`--dry-run` validates the transaction hex without broadcasting; `-` reads the hex from stdin
 - `BTCX_API_URL` and `BTCX_HTTP_TIMEOUT` select the API and timeout
 
 ### audit/ — Read-only wallet audit

@@ -55,107 +55,172 @@ struct TransactionReport<'a> {
     transaction: &'a TransactionInfo,
 }
 
+/// Exit codes: 0 success, 1 runtime failure, 2 usage error.
+/// Returns the invoked program's file name, without any directory component.
+fn program_name(args: &[String], fallback: &str) -> String {
+    args.first()
+        .map(|arg| {
+            std::path::Path::new(arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [-v] [--] <txid>\n\n\
+         Look up a Bitcoin transaction by txid using the Blockstream Esplora API.\n\
+         The JSON report is written to stdout; human-readable detail goes to stderr\n\
+         only with --verbose.\n\n\
+         positional arguments:\n  \
+         txid          (STRING, required) 64 hexadecimal characters\n\n\
+         options:\n  \
+         -h, --help    (flag) show this help message and exit\n  \
+         -V, --version (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose (flag) print a human-readable summary to stderr\n  \
+         --            end of options\n\n\
+         exit codes:\n\
+           0  success\n\
+           1  runtime failure (network, HTTP or API error)\n\
+           2  usage error (bad arguments or an invalid txid)\n"
+    )
+}
+
+fn usage_error(program: &str, message: &str) -> ! {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    process::exit(2);
+}
+
+fn runtime_error(message: &str) -> ! {
+    eprintln!("Error: {message}");
+    process::exit(1);
+}
+
+fn valid_txid(txid: &str) -> bool {
+    txid.len() == 64 && txid.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Prints the human-readable form to stderr so stdout stays pipe-friendly.
+fn print_human_summary(tx: &TransactionInfo) {
+    eprintln!("Transaction ID: {}", tx.txid);
+    eprintln!("Version: {}", tx.version);
+    eprintln!("Locktime: {}", tx.locktime);
+    eprintln!("Size: {} bytes", tx.size);
+    eprintln!("Weight: {}", tx.weight);
+    eprintln!("Fee: {} satoshis", tx.fee);
+
+    if tx.status.confirmed {
+        eprintln!("Status: Confirmed");
+        if let Some(height) = tx.status.block_height {
+            eprintln!("Block Height: {height}");
+        }
+        if let Some(ref hash) = tx.status.block_hash {
+            eprintln!("Block Hash: {hash}");
+        }
+        if let Some(time) = tx.status.block_time {
+            eprintln!("Block Time: {time}");
+        }
+    } else {
+        eprintln!("Status: Unconfirmed");
+    }
+
+    eprintln!("\nInputs ({}):", tx.vin.len());
+    for (index, input) in tx.vin.iter().enumerate() {
+        eprintln!("  Input {index}:");
+        eprintln!("    Previous TXID: {}", input.txid);
+        eprintln!("    Vout: {}", input.vout);
+        eprintln!("    Sequence: {}", input.sequence);
+        if let Some(ref prevout) = input.prevout {
+            if let Some(ref address) = prevout.scriptpubkey_address {
+                eprintln!("    Address: {address}");
+            }
+            eprintln!("    Amount: {} satoshis", prevout.value);
+        }
+    }
+
+    eprintln!("\nOutputs ({}):", tx.vout.len());
+    for (index, output) in tx.vout.iter().enumerate() {
+        eprintln!("  Output {index}:");
+        if let Some(ref address) = output.scriptpubkey_address {
+            eprintln!("    Address: {address}");
+        }
+        eprintln!("    Amount: {} satoshis", output.value);
+        eprintln!("    Script Type: {}", output.scriptpubkey_type);
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let program = program_name(&args, "blockstream-tx");
 
-    if args.len() < 2 {
-        eprintln!("Usage: {} <txid>", args[0]);
-        eprintln!("Example: {} abc123def456...", args[0]);
-        process::exit(1);
-    }
+    let mut verbose = false;
+    let mut after_terminator = false;
+    let mut positionals: Vec<String> = Vec::new();
 
-    let txid = args[1].trim();
-
-    if txid.is_empty() {
-        eprintln!("Error: txid cannot be empty");
-        process::exit(1);
-    }
-
-    // Construct the API URL
-    let url = format!("https://blockstream.info/api/tx/{}", txid);
-
-    // Make the API request
-    match get(&url) {
-        Ok(response) => {
-            if !response.status().is_success() {
-                eprintln!(
-                    "Error: HTTP {} - Transaction not found or API error",
-                    response.status()
-                );
-                process::exit(1);
-            }
-
-            match response.json::<TransactionInfo>() {
-                Ok(tx_info) => {
-                    // Print transaction details in a readable format
-                    println!("Transaction ID: {}", tx_info.txid);
-                    println!("Version: {}", tx_info.version);
-                    println!("Locktime: {}", tx_info.locktime);
-                    println!("Size: {} bytes", tx_info.size);
-                    println!("Weight: {}", tx_info.weight);
-                    println!("Fee: {} satoshis", tx_info.fee);
-
-                    // Status information
-                    if tx_info.status.confirmed {
-                        println!("Status: Confirmed");
-                        if let Some(height) = tx_info.status.block_height {
-                            println!("Block Height: {}", height);
-                        }
-                        if let Some(ref block_hash) = tx_info.status.block_hash {
-                            println!("Block Hash: {}", block_hash);
-                        }
-                        if let Some(block_time) = tx_info.status.block_time {
-                            println!("Block Time: {}", block_time);
-                        }
-                    } else {
-                        println!("Status: Unconfirmed");
-                    }
-
-                    // Inputs
-                    println!("\nInputs ({}):", tx_info.vin.len());
-                    for (i, input) in tx_info.vin.iter().enumerate() {
-                        println!("  Input {}:", i);
-                        println!("    Previous TXID: {}", input.txid);
-                        println!("    Vout: {}", input.vout);
-                        println!("    Sequence: {}", input.sequence);
-                        if let Some(ref prevout) = input.prevout {
-                            if let Some(ref addr) = prevout.scriptpubkey_address {
-                                println!("    Address: {}", addr);
-                            }
-                            println!("    Amount: {} satoshis", prevout.value);
-                        }
-                    }
-
-                    // Outputs
-                    println!("\nOutputs ({}):", tx_info.vout.len());
-                    for (i, output) in tx_info.vout.iter().enumerate() {
-                        println!("  Output {}:", i);
-                        if let Some(ref addr) = output.scriptpubkey_address {
-                            println!("    Address: {}", addr);
-                        }
-                        println!("    Amount: {} satoshis", output.value);
-                        println!("    Script Type: {}", output.scriptpubkey_type);
-                    }
-
-                    // Also output as JSON for programmatic use
-                    let report = TransactionReport {
-                        style: STYLE,
-                        transaction: &tx_info,
-                    };
-                    if let Ok(json) = serde_json::to_string_pretty(&report) {
-                        println!("\nJSON Output:");
-                        println!("{}", json);
-                    }
+    for arg in args.iter().skip(1) {
+        if !after_terminator {
+            match arg.as_str() {
+                "-h" | "--help" => {
+                    println!("{}", usage(&program));
+                    return;
                 }
-                Err(e) => {
-                    eprintln!("Error parsing JSON response: {}", e);
-                    process::exit(1);
+                "-V" | "--version" => {
+                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                    return;
                 }
+                "-v" | "--verbose" => {
+                    verbose = true;
+                    continue;
+                }
+                "--" => {
+                    after_terminator = true;
+                    continue;
+                }
+                other if other.starts_with('-') => {
+                    usage_error(&program, &format!("unrecognized arguments: {other}"));
+                }
+                _ => {}
             }
         }
-        Err(e) => {
-            eprintln!("Error fetching transaction data: {}", e);
-            process::exit(1);
-        }
+        positionals.push(arg.clone());
+    }
+
+    if positionals.len() != 1 {
+        usage_error(&program, "exactly one txid is required (see --help)");
+    }
+    let txid = positionals[0].trim();
+    if !valid_txid(txid) {
+        usage_error(&program, "txid must be exactly 64 hexadecimal characters");
+    }
+
+    let url = format!("https://blockstream.info/api/tx/{txid}");
+    let response = match get(&url) {
+        Ok(response) => response,
+        Err(error) => runtime_error(&format!("failed to fetch transaction data: {error}")),
+    };
+    if !response.status().is_success() {
+        runtime_error(&format!(
+            "HTTP {} - transaction not found or API error",
+            response.status()
+        ));
+    }
+    let tx_info: TransactionInfo = match response.json() {
+        Ok(info) => info,
+        Err(error) => runtime_error(&format!("failed to parse JSON response: {error}")),
+    };
+
+    if verbose {
+        print_human_summary(&tx_info);
+    }
+
+    let report = TransactionReport {
+        style: STYLE,
+        transaction: &tx_info,
+    };
+    match serde_json::to_string_pretty(&report) {
+        Ok(json) => println!("{json}"),
+        Err(error) => runtime_error(&format!("failed to serialize report: {error}")),
     }
 }

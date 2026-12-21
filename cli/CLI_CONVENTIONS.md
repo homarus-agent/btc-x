@@ -1,0 +1,88 @@
+# CLI Conventions
+
+When writing or reviewing command-line programs, follow these conventions.  
+They are the **default**. If a request conflicts with them, flag the conflict and confirm before proceeding.  
+When reviewing existing CLI code, check against this list and report violations.
+
+## Command Structure
+
+```
+program [global options] <subcommand> [subcommand options] [arguments]
+```
+
+- Global options go **before** the subcommand.
+- Subcommand options come after the subcommand.
+- Positional arguments come last, in the order documented in `--help`.
+
+## Options
+
+- **Short flags**: single dash + one letter (`-v`, `-h`).  
+  Prefer them only when they are genuinely useful and widely expected.  
+  Do not invent short flags just for completeness.
+- **Long options**: double dash + word (`--verbose`, `--help`).
+- Options with values: support both `--output FILE` and `--output=FILE`.
+- Boolean flags take no value. Prefer explicit pairs `--flag` / `--no-flag` for toggles.
+- Use `=` syntax for values that contain spaces or start with a dash.
+- Treat `-` and `--` specially:
+  - `-` usually means stdin/stdout
+  - `--` ends option parsing
+
+### Standard Option Meanings (do not redefine)
+
+| Flag              | Meaning                     |
+|-------------------|-----------------------------|
+| `-h`, `--help`    | Show help                   |
+| `-V`, `--version` | Show version                |
+| `-v`, `--verbose` | Increase verbosity          |
+| `-q`, `--quiet`   | Decrease verbosity          |
+| `-o`, `--output`  | Output file / destination   |
+| `-f`, `--force`   | Force / overwrite           |
+| `-n`, `--dry-run` | Show what would happen      |
+| `-c`, `--config`  | Config file                 |
+
+## Exit Codes
+
+| Code     | Meaning                                      |
+|----------|----------------------------------------------|
+| `0`      | Success                                      |
+| `1`      | Generic failure                              |
+| `2`      | Usage error (bad arguments / invalid options)|
+| `3–125`  | Other specific error classes (document them) |
+
+## Streams
+
+- **Results and data** → `stdout`  
+  (must be pipe-friendly: stdout contains *only* the intended output)
+- **Diagnostics, progress, warnings, logs** → `stderr`
+- Never print progress bars or status lines to stdout.
+
+## Arguments & Parameters
+
+- For commands with many optional parameters, support both classic flags **and** named/keyword-style parameters (`key=value`) so callers can skip optionals cleanly.
+- Accept JSON strings for complex or nested values (single-quoted on the shell is fine).
+- Prefer a dedicated subcommand that reads from a file or stdin when the data is large or deeply nested.
+- Booleans: `true` / `false`. Use `null` or `""` to mean “skip this parameter”.
+- Validate types and ranges; fail fast with a clear message and exit code `2`.
+
+## Behavior
+
+- Every command and subcommand supports `--help` with:
+  - Usage line
+  - Per-parameter documentation (name, position, type, required/optional)
+  - Exit codes
+- If stdin is not a TTY, do **not** prompt. Read piped input or fail cleanly.
+- Respect conventional environment variables (`NO_COLOR`, `XDG_CONFIG_HOME`, `FORCE_COLOR`, etc.) where relevant.
+- Version output: `name version` on a single line (machine-parseable).
+- Be silent on success unless `--verbose` is set (“no news is good news”).
+
+## Design Notes
+
+- Prefer long options as the primary interface; short options are optional sugar.
+- Keep the distinction between options and positional arguments sharp.
+- When a tool is primarily meant for scripts, optimize for predictability and piping over interactive convenience.
+- Document every non-zero exit code.
+
+---
+
+These rules produce CLIs that are pleasant for humans, reliable for scripts, and consistent with the best modern tools (Git, Docker, cargo, kubectl, gh, ripgrep, etc.).
+```
