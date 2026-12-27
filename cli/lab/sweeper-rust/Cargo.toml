@@ -1,0 +1,19 @@
+[package]
+name = "sat-sweeper"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "sat-sweeper"
+path = "src/main.rs"
+
+[dependencies]
+bitcoin = { version = "0.30.2", features = ["rand-std"] }
+bitcoincore-rpc = "0.17.0"
+bip39 = "2.0.0"
+zmq = "0.9.2"
+anyhow = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+log = "0.4"
+env_logger = "0.11"

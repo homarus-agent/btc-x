@@ -1,0 +1,31 @@
+# Network: "bitcoin", "testnet", "signet", or "regtest"
+network = "bitcoin"
+
+# Your BIP39 mnemonic. Replace passphrase if the deposits use one (usually empty).
+mnemonic = "YOUR MNEMONIC HERE"
+passphrase = ""
+
+# How many addresses per chain (receive=0, change=1) to pre-derive and watch.
+derive_count = 50
+
+# Your standalone full node (used for ZMQ detection + primary broadcast).
+primary_rpc_url = "http://127.0.0.1:8332"
+primary_rpc_user = "your_rpc_user"
+primary_rpc_pass = "your_rpc_password"
+
+# Your BTCPay-managed node (used as a second broadcast path only).
+secondary_rpc_url = "http://127.0.0.1:43782"
+secondary_rpc_user = "btcpay_rpc_user"
+secondary_rpc_pass = "btcpay_rpc_password"
+
+# ZMQ rawtx endpoint from the standalone node's bitcoin.conf (zmqpubrawtx=...)
+zmq_rawtx_endpoint = "tcp://127.0.0.1:28332"
+
+# Where swept funds should go (one of YOUR real addresses, not derived from the test seed).
+destination_address = "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+# Fee strategy (sat/vByte). Tune these based on observed competitor behavior.
+initial_feerate_sat_vb = 50
+fee_bump_sat_vb = 20
+max_feerate_sat_vb = 2000
+max_replacements = 15
