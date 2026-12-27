@@ -72,3 +72,12 @@ desktop.ini
 # === Never commit: local notes and lab dirs ===
 notes.md
 private/
+
+# === Lab outputs and generated seed material (never commit) ===
+cli/lab/**/seeds.txt
+cli/lab/**/test-seeds.txt
+cli/lab/**/funded.txt
+cli/lab/**/stop.txt
+cli/lab/**/report-*.json
+cli/lab/**/config.local.toml
+cli/lab/**/*.csv
