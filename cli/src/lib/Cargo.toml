@@ -18,7 +18,7 @@ hex = "0.4.3"
 thiserror = "1.0"
 log = "0.4"
 anyhow = "1.0"
-rand = "0.8"
+rand = "0.10"
 
 [dev-dependencies]
 env_logger = "0.11"
