@@ -85,3 +85,19 @@ Run from this directory. `./seed-sweep.sh --help` prints the full usage.
 `run01.sh`, `run02.sh`, and `test-seeds.sh` run forever. Press `Ctrl+C` to
 stop them. Reports written by `test-seeds.sh` (`report-pass*.json`) are ignored
 by git.
+
+## Donations
+
+If you find this project useful, you can support its development with Bitcoin.
+
+```
+bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d
+```
+
+Scan or tap:
+
+![Bitcoin donation QR code](bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d.png)
+
+## Disclaimer
+
+Educational software, provided as-is with no warranties. Use at your own risk.

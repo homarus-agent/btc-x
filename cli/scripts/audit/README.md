@@ -110,3 +110,19 @@ summary counters. See the `jq` filter in the script for the exact schema.
 - **No UTXO detail.** The report says whether an address holds funds and how
   many outputs are unspent; it does not list txids. Balance data comes from the
   explorer and is only as current as that explorer.
+
+## Donations
+
+If you find this project useful, you can support its development with Bitcoin.
+
+```
+bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d
+```
+
+Scan or tap:
+
+![Bitcoin donation QR code](bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d.png)
+
+## Disclaimer
+
+Educational software, provided as-is with no warranties. Use at your own risk.

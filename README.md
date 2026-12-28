@@ -89,7 +89,7 @@ test mnemonics unless you know what you are doing.
 
 ## Donations
 
-If you find this project useful, you can support its development with Bitcoin (native SegWit):
+If you find this project useful, you can support its development with Bitcoin.
 
 ```
 bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d
@@ -97,7 +97,7 @@ bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d
 
 Scan or tap:
 
-![Bitcoin donation QR code](.github/qrcode.png)
+![Bitcoin donation QR code](bc1q6jskxdgjevhs407gw0th2k3tkzg092hsymu72d.png)
 
 ## Disclaimer
 
