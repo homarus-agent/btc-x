@@ -1167,7 +1167,7 @@ fn render_text(report: &DescriptorReport) -> String {
     lines.join("\n")
 }
 
-fn write_output_file(path: &Path, content: &str, private: bool) -> Result<()> {
+pub(crate) fn write_output_file(path: &Path, content: &str, private: bool) -> Result<()> {
     if private {
         #[cfg(unix)]
         {

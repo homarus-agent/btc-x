@@ -671,6 +671,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gen-bitcoin-core-descriptors"
+version = "0.1.0"
+dependencies = [
+ "btcx_gen",
+]
+
+[[package]]
 name = "gen-descriptors"
 version = "0.1.0"
 dependencies = [

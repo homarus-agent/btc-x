@@ -1,0 +1,10 @@
+[package]
+name = "gen-bitcoin-core-descriptors"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+description = "Generate Bitcoin Core importdescriptors JSON"
+
+[dependencies]
+btcx_gen = { path = "../lib" }

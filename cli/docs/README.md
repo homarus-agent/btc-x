@@ -7,6 +7,7 @@ Each CLI program has its own usage document:
 - [`generate-mnemonic`](generate-mnemonic.md)
 - [`gen-electrum-wallets`](gen-electrum-wallets.md)
 - [`gen-descriptors`](gen-descriptors.md)
+- [`gen-bitcoin-core-descriptors`](gen-bitcoin-core-descriptors.md)
 - [`brain-wallet`](brain-wallet.md)
 - [`pre-hd-keygen`](pre-hd-keygen.md)
 - [`all-address-types`](all-address-types.md)
