@@ -97,13 +97,22 @@ json_shape() {
 # metadata such as the address. Always return a plain array of UTXO objects.
 normalize_utxos() {
     jq '
+        def normalize_row:
+            if has("transaction_id") or has("value_satoshis") or has("output_index") then
+                . + {
+                    txid: (.transaction_id // .txid),
+                    vout: (.output_index // .vout),
+                    value: (.value_satoshis // .value)
+                }
+                | del(.transaction_id, .output_index, .value_satoshis)
+            else . end;
         def utxo_rows:
             if type == "array" then
-                if length > 0 and all(.[]; type == "object" and has("value")) then .
+                if length > 0 and all(.[]; type == "object" and (has("value") or has("value_satoshis"))) then map(normalize_row)
                 else ([ .[] | utxo_rows ] | add // [])
                 end
             elif type == "object" then
-                if has("value") and (has("txid") or has("outpoint")) then [ . ]
+                if (has("value") or has("value_satoshis")) and (has("txid") or has("transaction_id") or has("outpoint")) then [ normalize_row ]
                 else ([ .[] | utxo_rows ] | add // [])
                 end
             else [] end;
@@ -357,8 +366,8 @@ validate_destination() {
     report="$("$SIGN_TX" --check-address "$DESTINATION" --json 2>/dev/null)" ||
         die "invalid destination address: $DESTINATION"
 
-    DEST_TYPE="$(jq -r '.address_type' <<<"$report")"
-    DEST_DUST="$(jq -r '.dust_sats' <<<"$report")"
+    DEST_TYPE="$(jq -r '.script_type' <<<"$report")"
+    DEST_DUST="$(jq -r '.dust_satoshis' <<<"$report")"
     network="$(jq -r '.network' <<<"$report")"
 
     [[ "$network" == "mainnet" ]] || die "destination must be a mainnet address"
@@ -423,7 +432,7 @@ derive_addresses() {
                 elif (.[0] | type) == "object" and (.[0] | has("addresses")) then .
                 elif (.[0] | type) == "object" and (.[0] | has("address")) then
                     [ { template: (.[0].template // "unknown"),
-                        pattern: (.[0].pattern // .[0].derivation_path // ""),
+                        pattern: (.[0].derivation_pattern // .[0].pattern // .[0].derivation // ""),
                         addresses: . } ]
                 elif (.[0] | type) == "array" then
                     [ .[] | { addresses: . } ]
@@ -433,7 +442,7 @@ derive_addresses() {
                 elif has("templates") then (.templates | groups)
                 elif has("address") then
                     [ { template: (.template // "unknown"),
-                        pattern: (.pattern // .derivation_path // ""),
+                        pattern: (.derivation_pattern // .pattern // .derivation // ""),
                         addresses: [ . ] } ]
                 elif ([ .[] | select(type == "object" and has("addresses")) ] | length) > 0 then
                     [ to_entries[]
@@ -489,14 +498,14 @@ derive_addresses() {
             else null end;
 
         def row_type($row; $group):
-            (($row.address_type // $row.addr_type // $row.addressType
+            (($row.script_type // $row.address_type // $row.addr_type // $row.addressType
               // $row.addrType // $row.script_type // $row.scriptType
               // $row.type // $row.kind
-              // $group.address_type // $group.addr_type // $group.addressType
+              // $group.script_type // $group.address_type // $group.addr_type // $group.addressType
               // $group.addrType // $group.script_type // $group.scriptType
               // $group.type // $group.kind) | canonical_type)
             // ($row.address | type_from_address)
-            // (($row.derivation_path // $row.path // $row.pattern
+            // (($row.derivation // $row.path // $row.pattern
                 // $group.pattern // $group.template // "") | type_from_path)
             | canonical_type;
 
@@ -505,11 +514,11 @@ derive_addresses() {
               | $group.addresses[] as $row
               | { template: ($row.template // $name),
                   address_type: row_type($row; $group),
-                  pattern: ($row.pattern // $group.pattern // ""),
+                  pattern: ($row.derivation_pattern // $row.pattern // $group.derivation_pattern // $group.pattern // ""),
                   index: $row.index,
-                  path: ($row.derivation_path // $row.path),
+                  path: ($row.derivation // $row.path),
                   address: $row.address,
-                  wif: $row.wif } ];
+                  wif: ($row.private_key_wif // $row.wif) } ];
 
         flatten_tool($template)
     ' <<<"$json")" || die "failed to parse $name output: $(json_shape "$json")"
@@ -784,7 +793,7 @@ sign_sweep_tx() {
             die "signed transaction has the wrong number of inputs"
         fi
 
-        VSIZE="$(jq -r '.vsize' <<<"$SIGNED_JSON")"
+        VSIZE="$(jq -r '.virtual_size' <<<"$SIGNED_JSON")"
         FEE="$(fee_for "$VSIZE" "$RATE")"
         ((FEE > 0)) || die "computed fee is zero"
 
@@ -822,16 +831,16 @@ verify_signed_tx() {
         (.input_count == ($utxos | length))
         and (.output_count == 1)
         and (.outputs[0].address == $dest)
-        and (.outputs[0].value_sats == ($total - $fee))
-        and (.fee_sats == $fee)
-        and (.input_total_sats == $total)
-        and (.outputs[0].value_sats >= $dust)
-        and (.fee_sats <= (($total * $max_percent / 100) | floor))
-        and (.fee_sats >= ((.vsize * $rate) + 0.999999 | floor))
-        and ((.inputs | map(.txid + ":" + (.vout | tostring) + ":" + (.amount_sats | tostring)) | sort)
+        and (.outputs[0].value_satoshis == ($total - $fee))
+        and (.fee_satoshis == $fee)
+        and (.input_total_satoshis == $total)
+        and (.outputs[0].value_satoshis >= $dust)
+        and (.fee_satoshis <= (($total * $max_percent / 100) | floor))
+        and (.fee_satoshis >= ((.virtual_size * $rate) + 0.999999 | floor))
+        and ((.inputs | map(.transaction_id + ":" + (.output_index | tostring) + ":" + (.value_satoshis | tostring)) | sort)
              == ($utxos | map(.txid + ":" + (.vout | tostring) + ":" + (.value | tostring)) | sort))
-        and ((.inputs | map(.spending_type) | unique | length) == 1)
-        and ((.inputs[0].spending_type) == $spend_type)
+        and ((.inputs | map(.script_type) | unique | length) == 1)
+        and ((.inputs[0].script_type) == $spend_type)
     ' <<<"$SIGNED_JSON" >/dev/null ||
         die "signed transaction failed local verification; nothing was broadcast"
 }
@@ -860,26 +869,26 @@ write_report() {
         broadcast=true
     fi
 
-    jq -n --arg template "$FUNDED_TEMPLATE" --arg path "$FUNDED_PATH" \
-        --arg address "$FUNDED_ADDRESS" --arg address_type "$FUNDED_TYPE" \
+    jq --indent 4 -n --arg template "$FUNDED_TEMPLATE" --arg path "$FUNDED_PATH" \
+        --arg address "$FUNDED_ADDRESS" --arg script_type "$FUNDED_TYPE" \
         --arg destination "$DESTINATION" --arg signed_tx "$SIGNED_HEX" \
         --argjson total_in "$TOTAL_IN" --argjson sweep "$FINAL_OUT" \
         --argjson fee "$FEE" --argjson vsize "$VSIZE" --arg txid "$TXID" \
         --argjson utxos "$FUNDED_UTXOS" --argjson broadcast "$broadcast" \
         '{
             template: $template,
-            derivation_path: $path,
+            derivation: $path,
             address: $address,
-            address_type: $address_type,
+            script_type: $script_type,
             destination: $destination,
             utxo_count: ($utxos | length),
-            swept_sats: $total_in,
-            output_sats: $sweep,
-            fee_sats: $fee,
-            fee_rate_sat_vb: ($fee / $vsize),
-            txid: $txid,
+            swept_satoshis: $total_in,
+            output_satoshis: $sweep,
+            fee_satoshis: $fee,
+            fee_rate_satoshis_per_vbyte: ($fee / $vsize),
+            transaction_id: $txid,
             broadcast: $broadcast,
-            signed_tx_hex: $signed_tx
+            signed_transaction_hex: $signed_tx
         }' >"$REPORT_FILE" || warn "could not write report to $REPORT_FILE"
 
     info "Report written to $REPORT_FILE"
@@ -942,8 +951,8 @@ main() {
     sign_sweep_tx
     check_max_fee
 
-    SIGNED_HEX="$(jq -r '.signed_tx_hex' <<<"$SIGNED_JSON")"
-    TXID="$(jq -r '.txid' <<<"$SIGNED_JSON")"
+    SIGNED_HEX="$(jq -r '.signed_transaction_hex' <<<"$SIGNED_JSON")"
+    TXID="$(jq -r '.transaction_id' <<<"$SIGNED_JSON")"
 
     verify_signed_tx
     print_summary

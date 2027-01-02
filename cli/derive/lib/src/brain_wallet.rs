@@ -37,12 +37,12 @@ pub fn derive(passphrase: &str) -> Result<BrainWalletReport> {
     let uncompressed = public.inner.serialize_uncompressed();
 
     Ok(BrainWalletReport {
-        address_type: ADDRESS_TYPE,
+        script_type: ADDRESS_TYPE,
         description: WARNING,
         address: crate::address::p2pkh_address(&public)?.to_string(),
         public_key: hex::encode(uncompressed),
         private_key: hex::encode(digest),
-        wif: wif_uncompressed(&secret)?,
+        private_key_wif: wif_uncompressed(&secret)?,
     })
 }
 
@@ -56,7 +56,7 @@ mod tests {
 
         assert_eq!(wallet.address, "1BQt63DNaneCnDqX8iJt2YyLmouZcs1wx9");
         assert_eq!(
-            wallet.wif,
+            wallet.private_key_wif,
             "5Hy1tnNFwueXt52s5rkDPHacgmybDsvoQ7T3gAhrQY1irmx89dJ"
         );
         assert_eq!(

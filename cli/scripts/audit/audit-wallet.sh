@@ -184,9 +184,9 @@ derive_addresses() {
         | $group.addresses[]
         | [
             $group.template,
-            $group.address_type,
+            $group.script_type,
             (.index // ""),
-            .derivation_path,
+            .derivation,
             .address
           ]
         | join("\u001f")
@@ -460,7 +460,7 @@ ERROR_COUNT="${ERROR_COUNT:-0}"
 # ---------------------------------------------------------------------------
 
 if [[ "$OUTPUT_JSON" == true ]]; then
-    jq -n \
+    jq --indent 4 -n \
         --argjson count "$COUNT" \
         --argjson total_sats "$TOTAL_SATS" \
         --argjson total_pending "$TOTAL_PENDING" \
@@ -474,18 +474,18 @@ if [[ "$OUTPUT_JSON" == true ]]; then
             columns
             | map({
                 template: .[0],
-                scheme: .[1],
-                path: .[2],
+                script_type: .[1],
+                derivation: .[2],
                 index: (.[3] | if . == "" then null else tonumber end),
                 address: .[4],
-                utxos: (.[5] | tonumber),
-                balance_sats: (.[6] | tonumber),
-                pending_sats: (.[7] | tonumber),
-                tx_count: (.[8] | tonumber)
+                utxo_count: (.[5] | tonumber),
+                balance_satoshis: (.[6] | tonumber),
+                pending_satoshis: (.[7] | tonumber),
+                transaction_count: (.[8] | tonumber)
               });
         def error_rows:
             columns
-            | map({address: .[0], path: .[1], message: .[2]});
+            | map({address: .[0], derivation: .[1], message: .[2]});
         {
             network: "mainnet",
             read_only: true,
@@ -493,8 +493,8 @@ if [[ "$OUTPUT_JSON" == true ]]; then
             addresses_queried: $addresses_queried,
             addresses_unique: $addresses_unique,
             funded_addresses: $funded_addresses,
-            total_balance_sats: $total_sats,
-            total_pending_sats: $total_pending,
+            total_balance_satoshis: $total_sats,
+            total_pending_satoshis: $total_pending,
             addresses: ($report | rows),
             errors: ($errors | error_rows)
         }

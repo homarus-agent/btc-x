@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn parses_the_default_options() {
-        let options = parse_args("gen-wallets", &[]).expect("parses");
+        let options = parse_args("gen-electrum-wallets", &[]).expect("parses");
 
         assert_eq!(options, WalletOptions::default());
     }
@@ -1346,7 +1346,7 @@ mod tests {
     #[test]
     fn key_and_input_flags_are_mutually_exclusive() {
         let outcome = parse_args(
-            "gen-wallets",
+            "gen-electrum-wallets",
             &args(&[
                 "--input",
                 "seeds.txt",
@@ -1365,7 +1365,7 @@ mod tests {
     #[test]
     fn parses_the_key_flag_in_both_forms() {
         let options = parse_args(
-            "gen-wallets",
+            "gen-electrum-wallets",
             &args(&[
                 "--key",
                 "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn",
@@ -1377,7 +1377,7 @@ mod tests {
             Some("KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn")
         );
 
-        let options = parse_args("gen-wallets", &args(&["--key=abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"]))
+        let options = parse_args("gen-electrum-wallets", &args(&["--key=abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"]))
             .expect("parses");
         assert!(options.key.as_deref().expect("key").starts_with("abandon"));
     }
@@ -1385,7 +1385,7 @@ mod tests {
     #[test]
     fn parses_values_flags_and_their_equals_forms() {
         let options = parse_args(
-            "gen-wallets",
+            "gen-electrum-wallets",
             &args(&[
                 "--input",
                 "seeds.txt",
@@ -1410,7 +1410,7 @@ mod tests {
     #[test]
     fn rejects_an_unknown_flag() {
         assert!(matches!(
-            parse_args("gen-wallets", &args(&["--watchonly"])),
+            parse_args("gen-electrum-wallets", &args(&["--watchonly"])),
             Err(CliError::Invalid(message)) if message == "unrecognized arguments: --watchonly"
         ));
     }
@@ -1418,7 +1418,7 @@ mod tests {
     #[test]
     fn rejects_a_missing_flag_value() {
         assert!(matches!(
-            parse_args("gen-wallets", &args(&["--input"])),
+            parse_args("gen-electrum-wallets", &args(&["--input"])),
             Err(CliError::Invalid(message)) if message == "argument --input: expected one argument"
         ));
     }
@@ -1426,7 +1426,7 @@ mod tests {
     #[test]
     fn rejects_a_non_numeric_account() {
         assert!(matches!(
-            parse_args("gen-wallets", &args(&["--account", "x"])),
+            parse_args("gen-electrum-wallets", &args(&["--account", "x"])),
             Err(CliError::Invalid(message))
                 if message == "argument --account: invalid int value: 'x'"
         ));
@@ -1434,10 +1434,10 @@ mod tests {
 
     #[test]
     fn help_is_returned_for_the_help_flag() {
-        let outcome = parse_args("gen-wallets", &args(&["--help"]));
+        let outcome = parse_args("gen-electrum-wallets", &args(&["--help"]));
 
         assert!(
-            matches!(outcome, Err(CliError::Help(text)) if text.contains("usage: gen-wallets"))
+            matches!(outcome, Err(CliError::Help(text)) if text.contains("usage: gen-electrum-wallets"))
         );
     }
 

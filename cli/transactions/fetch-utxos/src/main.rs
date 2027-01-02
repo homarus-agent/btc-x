@@ -13,7 +13,7 @@ const DEFAULT_BACKOFF_MS: u64 = 500;
 const DEFAULT_MAX_BACKOFF_MS: u64 = 30_000;
 
 /// Human readable description attached to every UTXO report.
-const STYLE: &str = "Bitcoin UTXO set (Blockstream Esplora API, mainnet)";
+const DESCRIPTION: &str = "Bitcoin UTXO set (Blockstream Esplora API, mainnet)";
 
 /// Esplora API roots, in priority order.
 ///
@@ -95,10 +95,13 @@ fn one_line(text: &str) -> String {
 
 #[derive(Deserialize, Serialize, Debug)]
 struct Utxo {
-    txid: String,
-    vout: u32,
+    #[serde(rename(deserialize = "txid", serialize = "transaction_id"))]
+    transaction_id: String,
+    #[serde(rename(deserialize = "vout", serialize = "output_index"))]
+    output_index: u32,
     status: UtxoStatus,
-    value: u64,
+    #[serde(rename(deserialize = "value", serialize = "value_satoshis"))]
+    value_satoshis: u64,
     #[serde(default)]
     address: Option<String>,
     #[serde(default)]
@@ -119,7 +122,7 @@ struct UtxoStatus {
 /// The document printed by `fetch-utxos`.
 #[derive(Serialize)]
 struct UtxoReport {
-    style: &'static str,
+    description: &'static str,
     utxos: Vec<Utxo>,
 }
 
@@ -237,6 +240,17 @@ fn valid_address(address: &str) -> bool {
         && address.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
+/// Serialises `value` as JSON with four-space indentation, matching gen-electrum-wallets.
+fn to_string_pretty<T: Serialize>(value: &T) -> Result<String, String> {
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut buffer = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
+    value
+        .serialize(&mut serializer)
+        .map_err(|error| error.to_string())?;
+    String::from_utf8(buffer).map_err(|error| error.to_string())
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let program = program_name(&args, "fetch-utxos");
@@ -290,10 +304,10 @@ fn main() {
     match fetch_utxos(&client, &roots, address) {
         Ok(utxos) => {
             let report = UtxoReport {
-                style: STYLE,
+                description: DESCRIPTION,
                 utxos,
             };
-            match serde_json::to_string_pretty(&report) {
+            match to_string_pretty(&report) {
                 Ok(json) => println!("{json}"),
                 Err(error) => {
                     eprintln!("Error serializing report: {error}");

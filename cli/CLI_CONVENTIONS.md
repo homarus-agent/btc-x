@@ -56,6 +56,22 @@ program [global options] <subcommand> [subcommand options] [arguments]
 - **Diagnostics, progress, warnings, logs** → `stderr`
 - Never print progress bars or status lines to stdout.
 
+## JSON Output
+
+- Pretty-print with **four spaces** of indentation and a trailing newline on stdout.
+- Use `snake_case` keys and full descriptive names rather than ad-hoc
+  abbreviations: `script_type` (not `address_type`), `description` (not
+  `style`), `private_key_wif` (not `wif`), `transaction_id` (not `txid`),
+  `virtual_size` (not `vsize`), and `value_satoshis` (not `sats`). Use a
+  `_hex` suffix only when the encoding is part of the field's meaning.
+- Keep the same vocabulary across tools: `derivation`, `derivation_pattern`,
+  `bip39_mnemonic`, `bip39_passphrase`, `bip39_seed`, `xpub`, `xprv`,
+  `script_type`, `address`.
+- Match the layout and naming of the JSON files written by `gen-electrum-wallets`
+  (`Electrum` wallet files and `btcpay-import.json`); do not drop fields when
+  renaming them. In particular, use Electrum's `xpub`, `xprv` and `derivation`
+  names for extended keys and derivation paths.
+
 ## Arguments & Parameters
 
 - For commands with many optional parameters, support both classic flags **and** named/keyword-style parameters (`key=value`) so callers can skip optionals cleanly.

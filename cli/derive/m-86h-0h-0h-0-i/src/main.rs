@@ -20,5 +20,5 @@ fn main() {
     );
     let report = SPEC.run(&options.mnemonic, BIP39_PASSPHRASE, options.count);
 
-    cli::print_json(report, 2);
+    cli::print_json(report);
 }

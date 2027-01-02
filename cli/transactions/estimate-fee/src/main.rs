@@ -74,6 +74,17 @@ fn program_name(args: &[String], fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+/// Serialises `value` as JSON with four-space indentation, matching gen-electrum-wallets.
+fn to_string_pretty<T: Serialize>(value: &T) -> Result<String, String> {
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut buffer = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
+    value
+        .serialize(&mut serializer)
+        .map_err(|error| error.to_string())?;
+    String::from_utf8(buffer).map_err(|error| error.to_string())
+}
+
 fn usage(program: &str) -> String {
     format!(
         "usage: {program} [-h] [-V] [-v] [--] [BLOCKS]\n\n\
@@ -190,7 +201,7 @@ fn main() {
                 }
             }
         }
-        match serde_json::to_string_pretty(&estimates) {
+        match to_string_pretty(&estimates) {
             Ok(json) => println!("{json}"),
             Err(error) => runtime_error(&format!("failed to serialize estimates: {error}")),
         }

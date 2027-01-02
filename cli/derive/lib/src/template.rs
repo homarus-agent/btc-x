@@ -97,12 +97,12 @@ pub fn build_group(master: &ExtendedKey, template: &str, count: usize) -> Result
 
         addresses.push(TemplateAddress {
             index,
-            derivation_path: path,
-            address_type: scheme.common_name().to_string(),
+            derivation: path,
+            script_type: scheme.common_name().to_string(),
             address: scheme.encode(&public)?.to_string(),
             public_key: hex::encode(public.inner.serialize()),
             private_key: hex::encode(secret.secret_bytes()),
-            wif: wif_compressed(&secret)?,
+            private_key_wif: wif_compressed(&secret)?,
         });
         if !has_index {
             break;
@@ -111,8 +111,8 @@ pub fn build_group(master: &ExtendedKey, template: &str, count: usize) -> Result
 
     Ok(TemplateGroup {
         template: template.to_string(),
-        address_type: scheme.name().to_string(),
-        pattern: pattern_for(template),
+        script_type: scheme.name().to_string(),
+        derivation_pattern: pattern_for(template),
         addresses,
     })
 }

@@ -50,13 +50,13 @@ pub fn build(secret: &SecretKey) -> Result<V01KeyReport> {
     let hash = hash160::Hash::hash(&uncompressed);
 
     Ok(V01KeyReport {
-        address_type: ADDRESS_TYPE,
-        private_key_hex: hex::encode(secret.secret_bytes()),
-        wif_uncompressed: wif_uncompressed(secret)?,
+        script_type: ADDRESS_TYPE,
+        private_key: hex::encode(secret.secret_bytes()),
+        private_key_wif_uncompressed: wif_uncompressed(secret)?,
         public_key_uncompressed: hex::encode(uncompressed),
         hash160: hex::encode(hash.as_byte_array()),
         address: p2pkh_address(&public)?.to_string(),
-        openssl_der_privkey_hex: hex::encode(openssl_der_privkey(secret, &uncompressed)),
+        openssl_der_private_key_hex: hex::encode(openssl_der_privkey(secret, &uncompressed)),
     })
 }
 
@@ -123,7 +123,7 @@ pub fn selftest_report() -> Result<V01KeyReport> {
 pub fn selftest() -> Result<bool> {
     let report = selftest_report()?;
 
-    Ok(report.address == SELFTEST_ADDRESS && report.wif_uncompressed == SELFTEST_WIF)
+    Ok(report.address == SELFTEST_ADDRESS && report.private_key_wif_uncompressed == SELFTEST_WIF)
 }
 
 fn out_of_range() -> GenError {
@@ -140,9 +140,9 @@ mod tests {
         let report = build(&secret).expect("builds");
 
         assert_eq!(report.address, SELFTEST_ADDRESS);
-        assert_eq!(report.wif_uncompressed, SELFTEST_WIF);
+        assert_eq!(report.private_key_wif_uncompressed, SELFTEST_WIF);
         assert_eq!(
-            report.private_key_hex,
+            report.private_key,
             "0000000000000000000000000000000000000000000000000000000000000001"
         );
         assert_eq!(report.hash160, "91b24bf9f5288532960ac687abb035127b1d28a5");
@@ -154,7 +154,7 @@ mod tests {
     fn der_blob_matches_the_openssl_layout() {
         let secret = parse_secret("1").expect("valid key");
         let report = build(&secret).expect("builds");
-        let der = hex::decode(&report.openssl_der_privkey_hex).expect("valid hex");
+        let der = hex::decode(&report.openssl_der_private_key_hex).expect("valid hex");
 
         assert_eq!(der.len(), 118);
         assert_eq!(&der[..2], &[0x30, 0x74]);

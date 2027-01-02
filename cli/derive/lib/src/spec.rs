@@ -30,7 +30,7 @@ pub struct DerivationSpec {
     /// The template name, matching the Python script it ports.
     pub template: &'static str,
     /// Human readable description of the derivation scheme, including its path
-    /// and address type, reported as `address_type`.
+    /// and script type, reported as `script_type`.
     pub address_type: &'static str,
     /// The fixed path elements walked before the address index.
     pub base: &'static [PathElement],
@@ -83,7 +83,7 @@ impl DerivationSpec {
         if !self.index {
             for (position, record) in addresses.iter_mut().enumerate() {
                 record.index = Some(position as u32);
-                record.derivation_path = render_path(self.base, None);
+                record.derivation = render_path(self.base, None);
             }
         }
 
@@ -104,14 +104,14 @@ impl DerivationSpec {
         };
 
         Ok(DerivationReport {
-            mnemonic_phrase: mnemonic_phrase.trim().to_string(),
-            passphrase: passphrase.to_string(),
-            seed_hex: hex::encode(seed),
-            address_type: self.address_type.to_string(),
-            account_extended_public_key: account_node
+            bip39_mnemonic: mnemonic_phrase.trim().to_string(),
+            bip39_passphrase: passphrase.to_string(),
+            bip39_seed: hex::encode(seed),
+            script_type: self.address_type.to_string(),
+            xpub: account_node
                 .as_ref()
                 .map(|node| node.to_extended_public(self.key_version)),
-            account_extended_private_key: account_node
+            xprv: account_node
                 .as_ref()
                 .map(|node| node.to_extended_private(self.key_version)),
             addresses,
@@ -124,11 +124,11 @@ impl DerivationSpec {
 
         Ok(AddressRecord {
             index,
-            derivation_path: render_path(&self.address_path(), index),
+            derivation: render_path(&self.address_path(), index),
             address: self.scheme.encode(&public)?.to_string(),
             public_key: hex::encode(public.inner.serialize()),
             private_key: hex::encode(secret.secret_bytes()),
-            wif: wif_compressed(&secret)?,
+            private_key_wif: wif_compressed(&secret)?,
         })
     }
 }
@@ -348,7 +348,7 @@ mod tests {
         assert!(report
             .addresses
             .iter()
-            .all(|record| record.derivation_path == "m/44'/0'/0'/0"));
+            .all(|record| record.derivation == "m/44'/0'/0'/0"));
         assert_eq!(report.addresses[2].index, Some(2));
     }
 
@@ -359,11 +359,11 @@ mod tests {
             .expect("derives");
 
         assert!(report
-            .account_extended_public_key
+            .xpub
             .as_deref()
             .is_some_and(|key| key.starts_with("zpub")));
         assert!(report
-            .account_extended_private_key
+            .xprv
             .as_deref()
             .is_some_and(|key| key.starts_with("zprv")));
     }
@@ -374,7 +374,7 @@ mod tests {
             .run(mnemonic::DEFAULT_MNEMONIC, "", 1)
             .expect("derives");
 
-        assert_eq!(report.addresses[0].derivation_path, "m/86'/0'/0'/0/0");
+        assert_eq!(report.addresses[0].derivation, "m/86'/0'/0'/0/0");
         assert_eq!(
             report.addresses[0].address,
             "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
@@ -387,24 +387,24 @@ mod tests {
         let b44 = M_44H_0H_0H_1_I
             .run(mnemonic::DEFAULT_MNEMONIC, "", 1)
             .unwrap();
-        assert_eq!(b44.addresses[0].derivation_path, "m/44'/0'/0'/1/0");
+        assert_eq!(b44.addresses[0].derivation, "m/44'/0'/0'/1/0");
         assert!(b44.addresses[0].address.starts_with('1'));
 
         // BIP49 change: m/49'/0'/0'/1/{i}
         let b49 = M_49H_0H_0H_1_I
             .run(mnemonic::DEFAULT_MNEMONIC, "", 1)
             .unwrap();
-        assert_eq!(b49.addresses[0].derivation_path, "m/49'/0'/0'/1/0");
+        assert_eq!(b49.addresses[0].derivation, "m/49'/0'/0'/1/0");
         assert!(b49.addresses[0].address.starts_with('3'));
 
         // BIP84 change: m/84'/0'/0'/1/{i}
         let b84 = M_84H_0H_0H_1_I
             .run(mnemonic::DEFAULT_MNEMONIC, "", 1)
             .unwrap();
-        assert_eq!(b84.addresses[0].derivation_path, "m/84'/0'/0'/1/0");
+        assert_eq!(b84.addresses[0].derivation, "m/84'/0'/0'/1/0");
         assert!(b84.addresses[0].address.starts_with("bc1q"));
         assert!(b84
-            .account_extended_public_key
+            .xpub
             .as_deref()
             .unwrap()
             .starts_with("zpub"));
@@ -413,7 +413,7 @@ mod tests {
         let b86 = M_86H_0H_0H_1_I
             .run(mnemonic::DEFAULT_MNEMONIC, "", 1)
             .unwrap();
-        assert_eq!(b86.addresses[0].derivation_path, "m/86'/0'/0'/1/0");
+        assert_eq!(b86.addresses[0].derivation, "m/86'/0'/0'/1/0");
         assert!(b86.addresses[0].address.starts_with("bc1p"));
     }
 }

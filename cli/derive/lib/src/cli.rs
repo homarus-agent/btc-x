@@ -223,9 +223,9 @@ pub fn resolve<T>(program: &str, version: &str, outcome: std::result::Result<T, 
 /// # Panics
 /// Does not return when `result` is an error; it prints `Error: ...` to stderr
 /// and exits with status 1.
-pub fn print_json<T: Serialize>(result: crate::error::Result<T>, indent: u8) {
+pub fn print_json<T: Serialize>(result: crate::error::Result<T>) {
     match result {
-        Ok(value) => println!("{}", json::to_string_pretty(&value, indent)),
+        Ok(value) => println!("{}", json::to_string_pretty(&value, 4)),
         Err(error) => {
             eprintln!("Error: {error}");
             std::process::exit(1);

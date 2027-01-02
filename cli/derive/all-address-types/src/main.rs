@@ -20,7 +20,7 @@ fn main() {
         cli::parse_all_types_args(&program, DESCRIPTION, &cli::argv()),
     );
 
-    cli::print_json(build_report(&options), 2);
+    cli::print_json(build_report(&options));
 }
 
 /// Derives every configured template from the requested mnemonic.

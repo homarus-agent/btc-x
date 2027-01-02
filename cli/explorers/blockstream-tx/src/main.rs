@@ -5,34 +5,50 @@ use std::process;
 
 #[derive(Deserialize, serde::Serialize)]
 struct TxInput {
-    txid: String,
-    vout: u32,
-    prevout: Option<TxOutput>,
-    scriptsig: String,
-    scriptsig_asm: String,
+    #[serde(rename(deserialize = "txid", serialize = "transaction_id"))]
+    transaction_id: String,
+    #[serde(rename(deserialize = "vout", serialize = "output_index"))]
+    output_index: u32,
+    #[serde(rename(deserialize = "prevout", serialize = "previous_output"))]
+    previous_output: Option<TxOutput>,
+    #[serde(rename(deserialize = "scriptsig", serialize = "script_sig"))]
+    script_sig: String,
+    #[serde(rename(deserialize = "scriptsig_asm", serialize = "script_sig_asm"))]
+    script_sig_asm: String,
     witness: Option<Vec<String>>,
     sequence: u64,
 }
 
 #[derive(Deserialize, serde::Serialize)]
 struct TxOutput {
-    scriptpubkey: String,
-    scriptpubkey_asm: String,
-    scriptpubkey_type: String,
-    scriptpubkey_address: Option<String>,
-    value: u64,
+    #[serde(rename(deserialize = "scriptpubkey", serialize = "script_pubkey"))]
+    script_pubkey: String,
+    #[serde(rename(deserialize = "scriptpubkey_asm", serialize = "script_pubkey_asm"))]
+    script_pubkey_asm: String,
+    #[serde(rename(deserialize = "scriptpubkey_type", serialize = "script_pubkey_type"))]
+    script_pubkey_type: String,
+    #[serde(rename(deserialize = "scriptpubkey_address", serialize = "script_pubkey_address"))]
+    script_pubkey_address: Option<String>,
+    #[serde(rename(deserialize = "value", serialize = "value_satoshis"))]
+    value_satoshis: u64,
 }
 
 #[derive(Deserialize, serde::Serialize)]
 struct TransactionInfo {
-    txid: String,
+    #[serde(rename(deserialize = "txid", serialize = "transaction_id"))]
+    transaction_id: String,
     version: u32,
-    locktime: u32,
-    vin: Vec<TxInput>,
-    vout: Vec<TxOutput>,
-    size: u32,
+    #[serde(rename(deserialize = "locktime", serialize = "lock_time"))]
+    lock_time: u32,
+    #[serde(rename(deserialize = "vin", serialize = "inputs"))]
+    inputs: Vec<TxInput>,
+    #[serde(rename(deserialize = "vout", serialize = "outputs"))]
+    outputs: Vec<TxOutput>,
+    #[serde(rename(deserialize = "size", serialize = "size_bytes"))]
+    size_bytes: u32,
     weight: u32,
-    fee: u64,
+    #[serde(rename(deserialize = "fee", serialize = "fee_satoshis"))]
+    fee_satoshis: u64,
     status: TxStatus,
 }
 
@@ -45,12 +61,12 @@ struct TxStatus {
 }
 
 /// Human readable description attached to every transaction report.
-const STYLE: &str = "Blockstream Esplora transaction (mainnet)";
+const DESCRIPTION: &str = "Blockstream Esplora transaction (mainnet)";
 
-/// Adds the `style` marker without changing the rest of the transaction shape.
+/// Adds the `description` marker without changing the rest of the transaction shape.
 #[derive(serde::Serialize)]
 struct TransactionReport<'a> {
-    style: &'static str,
+    description: &'static str,
     #[serde(flatten)]
     transaction: &'a TransactionInfo,
 }
@@ -65,6 +81,17 @@ fn program_name(args: &[String], fallback: &str) -> String {
                 .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| fallback.to_string())
+}
+
+/// Serialises `value` as JSON with four-space indentation, matching gen-electrum-wallets.
+fn to_string_pretty<T: serde::Serialize>(value: &T) -> Result<String, String> {
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut buffer = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
+    value
+        .serialize(&mut serializer)
+        .map_err(|error| error.to_string())?;
+    String::from_utf8(buffer).map_err(|error| error.to_string())
 }
 
 fn usage(program: &str) -> String {
@@ -104,12 +131,12 @@ fn valid_txid(txid: &str) -> bool {
 
 /// Prints the human-readable form to stderr so stdout stays pipe-friendly.
 fn print_human_summary(tx: &TransactionInfo) {
-    eprintln!("Transaction ID: {}", tx.txid);
+    eprintln!("Transaction ID: {}", tx.transaction_id);
     eprintln!("Version: {}", tx.version);
-    eprintln!("Locktime: {}", tx.locktime);
-    eprintln!("Size: {} bytes", tx.size);
+    eprintln!("Locktime: {}", tx.lock_time);
+    eprintln!("Size: {} bytes", tx.size_bytes);
     eprintln!("Weight: {}", tx.weight);
-    eprintln!("Fee: {} satoshis", tx.fee);
+    eprintln!("Fee: {} satoshis", tx.fee_satoshis);
 
     if tx.status.confirmed {
         eprintln!("Status: Confirmed");
@@ -126,28 +153,28 @@ fn print_human_summary(tx: &TransactionInfo) {
         eprintln!("Status: Unconfirmed");
     }
 
-    eprintln!("\nInputs ({}):", tx.vin.len());
-    for (index, input) in tx.vin.iter().enumerate() {
+    eprintln!("\nInputs ({}):", tx.inputs.len());
+    for (index, input) in tx.inputs.iter().enumerate() {
         eprintln!("  Input {index}:");
-        eprintln!("    Previous TXID: {}", input.txid);
-        eprintln!("    Vout: {}", input.vout);
+        eprintln!("    Previous transaction ID: {}", input.transaction_id);
+        eprintln!("    Output index: {}", input.output_index);
         eprintln!("    Sequence: {}", input.sequence);
-        if let Some(ref prevout) = input.prevout {
-            if let Some(ref address) = prevout.scriptpubkey_address {
+        if let Some(ref previous_output) = input.previous_output {
+            if let Some(ref address) = previous_output.script_pubkey_address {
                 eprintln!("    Address: {address}");
             }
-            eprintln!("    Amount: {} satoshis", prevout.value);
+            eprintln!("    Amount: {} satoshis", previous_output.value_satoshis);
         }
     }
 
-    eprintln!("\nOutputs ({}):", tx.vout.len());
-    for (index, output) in tx.vout.iter().enumerate() {
+    eprintln!("\nOutputs ({}):", tx.outputs.len());
+    for (index, output) in tx.outputs.iter().enumerate() {
         eprintln!("  Output {index}:");
-        if let Some(ref address) = output.scriptpubkey_address {
+        if let Some(ref address) = output.script_pubkey_address {
             eprintln!("    Address: {address}");
         }
-        eprintln!("    Amount: {} satoshis", output.value);
-        eprintln!("    Script Type: {}", output.scriptpubkey_type);
+        eprintln!("    Amount: {} satoshis", output.value_satoshis);
+        eprintln!("    Script Type: {}", output.script_pubkey_type);
     }
 }
 
@@ -216,10 +243,10 @@ fn main() {
     }
 
     let report = TransactionReport {
-        style: STYLE,
+        description: DESCRIPTION,
         transaction: &tx_info,
     };
-    match serde_json::to_string_pretty(&report) {
+    match to_string_pretty(&report) {
         Ok(json) => println!("{json}"),
         Err(error) => runtime_error(&format!("failed to serialize report: {error}")),
     }

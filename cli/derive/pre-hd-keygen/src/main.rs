@@ -46,14 +46,14 @@ fn main() {
 
     match positional {
         Some(key) => match keygen_01::parse_secret(key) {
-            Ok(secret) => cli::print_json(keygen_01::build(&secret), 2),
+            Ok(secret) => cli::print_json(keygen_01::build(&secret)),
             Err(error) => {
                 eprintln!("{program}: error: {error}");
                 eprintln!("Try '{program} --help' for more information.");
                 std::process::exit(2);
             }
         },
-        None => cli::print_json(keygen_01::generate(), 2),
+        None => cli::print_json(keygen_01::generate()),
     }
 }
 
@@ -62,7 +62,7 @@ fn run_selftest() -> i32 {
     match keygen_01::selftest_report() {
         Ok(report) => {
             let passed = report.address == keygen_01::SELFTEST_ADDRESS
-                && report.wif_uncompressed == keygen_01::SELFTEST_WIF;
+                && report.private_key_wif_uncompressed == keygen_01::SELFTEST_WIF;
 
             println!(
                 "selftest address : {} (expected {})",
@@ -71,7 +71,7 @@ fn run_selftest() -> i32 {
             );
             println!(
                 "selftest WIF     : {} (expected {})",
-                report.wif_uncompressed,
+                report.private_key_wif_uncompressed,
                 keygen_01::SELFTEST_WIF
             );
             println!(

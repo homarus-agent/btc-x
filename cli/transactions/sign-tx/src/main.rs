@@ -31,7 +31,7 @@
 //! for segwit and taproot inputs (their sighash commits to it) and ignored for
 //! P2PKH.
 //!
-//! With `--json` the tool prints a report (txid, vsize, fee, per-input type)
+//! With `--json` the tool prints a report (transaction ID, virtual size, fee, per-input type)
 //! instead of the bare signed transaction hex.
 
 use std::io::{IsTerminal, Read};
@@ -49,7 +49,7 @@ use bitcoin::{
 use serde::{Deserialize, Serialize};
 
 /// Human readable description attached to every signing report.
-const SIGN_STYLE: &str =
+const SIGN_DESCRIPTION: &str =
     "Bitcoin transaction signing (Legacy P2PKH, Native SegWit P2WPKH, Nested SegWit P2SH-P2WPKH, Taproot P2TR)";
 
 /// One signing input: the key, the address it must control, and the value of
@@ -94,10 +94,10 @@ impl SpendKind {
 struct SignedInputReport {
     index: usize,
     address: String,
-    txid: String,
-    vout: u32,
-    amount_sats: Option<u64>,
-    spending_type: String,
+    transaction_id: String,
+    output_index: u32,
+    value_satoshis: Option<u64>,
+    script_type: String,
 }
 
 /// Per-output report, with the address decoded back from the script when the
@@ -106,26 +106,26 @@ struct SignedInputReport {
 struct SignedOutputReport {
     index: usize,
     address: Option<String>,
-    value_sats: u64,
+    value_satoshis: u64,
 }
 
 /// The `--json` report.
 #[derive(Debug, Serialize)]
 struct SignReport {
-    style: &'static str,
+    description: &'static str,
     network: String,
-    txid: String,
+    transaction_id: String,
     version: i32,
-    vsize: usize,
+    virtual_size: usize,
     weight: usize,
     input_count: usize,
     output_count: usize,
-    input_total_sats: Option<u64>,
-    output_total_sats: u64,
-    fee_sats: Option<u64>,
+    input_total_satoshis: Option<u64>,
+    output_total_satoshis: u64,
+    fee_satoshis: Option<u64>,
     inputs: Vec<SignedInputReport>,
     outputs: Vec<SignedOutputReport>,
-    signed_tx_hex: String,
+    signed_transaction_hex: String,
 }
 
 /// The `--check-address` report.
@@ -133,9 +133,9 @@ struct SignReport {
 struct AddressReport {
     network: String,
     address: String,
-    address_type: String,
+    script_type: String,
     script_pubkey: String,
-    dust_sats: u64,
+    dust_satoshis: u64,
     supported_for_sweep: bool,
 }
 
@@ -182,27 +182,27 @@ fn sign_transaction(
     let fee = input_total.map(|total: u64| total.saturating_sub(output_total));
 
     let report = SignReport {
-        style: SIGN_STYLE,
+        description: SIGN_DESCRIPTION,
         network: network_name(network).to_string(),
-        txid: tx.txid().to_string(),
+        transaction_id: tx.txid().to_string(),
         version: tx.version,
-        vsize: tx.vsize(),
+        virtual_size: tx.vsize(),
         weight: tx.weight(),
         input_count: tx.input.len(),
         output_count: tx.output.len(),
-        input_total_sats: input_total,
-        output_total_sats: output_total,
-        fee_sats: fee,
+        input_total_satoshis: input_total,
+        output_total_satoshis: output_total,
+        fee_satoshis: fee,
         inputs: plans
             .iter()
             .enumerate()
             .map(|(index, plan)| SignedInputReport {
                 index,
                 address: plan.address.clone(),
-                txid: tx.input[index].previous_output.txid.to_string(),
-                vout: tx.input[index].previous_output.vout,
-                amount_sats: plan.amount,
-                spending_type: plan.kind.name().to_string(),
+                transaction_id: tx.input[index].previous_output.txid.to_string(),
+                output_index: tx.input[index].previous_output.vout,
+                value_satoshis: plan.amount,
+                script_type: plan.kind.name().to_string(),
             })
             .collect(),
         outputs: tx
@@ -214,10 +214,10 @@ fn sign_transaction(
                 address: Address::from_script(&output.script_pubkey, network)
                     .ok()
                     .map(|a| a.to_string()),
-                value_sats: output.value,
+                value_satoshis: output.value,
             })
             .collect(),
-        signed_tx_hex: hex::encode(serialize(&tx)),
+        signed_transaction_hex: hex::encode(serialize(&tx)),
     };
 
     Ok((tx, report))
@@ -510,9 +510,9 @@ fn check_address(address: &str, network: Network) -> Result<AddressReport, Strin
     Ok(AddressReport {
         network: network_name(network).to_string(),
         address: address.to_string(),
-        address_type: name.to_string(),
+        script_type: name.to_string(),
         script_pubkey: hex::encode(address.script_pubkey().as_bytes()),
-        dust_sats: dust,
+        dust_satoshis: dust,
         supported_for_sweep: supported,
     })
 }
@@ -642,12 +642,12 @@ fn main() -> ExitCode {
             Ok(report) => {
                 print_report(&report, json, || {
                     format!(
-                        "{} {} ({})\nscript_pubkey: {}\ndust: {} sats\nsweepable: {}",
-                        report.address_type,
+                        "{} {} ({})\nscript_pubkey: {}\ndust: {} satoshis\nsweepable: {}",
+                        report.script_type,
                         report.address,
                         report.network,
                         report.script_pubkey,
-                        report.dust_sats,
+                        report.dust_satoshis,
                         yes_no(report.supported_for_sweep)
                     )
                 });
@@ -676,7 +676,7 @@ fn main() -> ExitCode {
 
     match sign_transaction(&request, network) {
         Ok((_tx, report)) => {
-            print_report(&report, json, || report.signed_tx_hex.clone());
+            print_report(&report, json, || report.signed_transaction_hex.clone());
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -704,13 +704,24 @@ fn read_stdin(program: &str) -> std::result::Result<String, ExitCode> {
 
 fn print_report<T: Serialize>(report: &T, json: bool, text: impl FnOnce() -> String) {
     if json {
-        match serde_json::to_string_pretty(report) {
+        match to_string_pretty(report) {
             Ok(serialized) => println!("{serialized}"),
             Err(error) => eprintln!("error: failed to serialize report: {error}"),
         }
     } else {
         println!("{}", text());
     }
+}
+
+/// Serialises `value` as JSON with four-space indentation, matching gen-electrum-wallets.
+fn to_string_pretty<T: Serialize>(value: &T) -> Result<String, String> {
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut buffer = Vec::new();
+    let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
+    value
+        .serialize(&mut serializer)
+        .map_err(|error| error.to_string())?;
+    String::from_utf8(buffer).map_err(|error| error.to_string())
 }
 
 fn yes_no(value: bool) -> &'static str {
@@ -758,7 +769,7 @@ mod tests {
         let (tx, report) = sign_transaction(&request, Network::Bitcoin).expect("signs");
 
         assert_eq!(hex::encode(serialize(&tx)), BIP143_P2SH_SIGNED);
-        assert_eq!(report.inputs[0].spending_type, "p2sh-p2wpkh");
+        assert_eq!(report.inputs[0].script_type, "p2sh-p2wpkh");
     }
 
     #[test]
@@ -781,9 +792,9 @@ mod tests {
 
         let (_, report) = sign_transaction(&request, Network::Bitcoin).expect("signs");
 
-        assert_eq!(report.inputs[1].spending_type, "p2wpkh");
-        assert!(report.signed_tx_hex.contains(BIP143_P2WPKH_SIG));
-        assert!(report.signed_tx_hex.contains(BIP143_P2WPKH_PUB));
+        assert_eq!(report.inputs[1].script_type, "p2wpkh");
+        assert!(report.signed_transaction_hex.contains(BIP143_P2WPKH_SIG));
+        assert!(report.signed_transaction_hex.contains(BIP143_P2WPKH_PUB));
     }
 
     #[test]
@@ -800,7 +811,7 @@ mod tests {
 
         let (tx, report) = sign_transaction(&request, Network::Bitcoin).expect("signs");
 
-        assert_eq!(report.inputs[0].spending_type, "p2tr");
+        assert_eq!(report.inputs[0].script_type, "p2tr");
         assert_eq!(tx.input[0].witness.len(), 1);
         assert_eq!(tx.input[0].witness.to_vec()[0].len(), 64);
         assert!(tx.input[0].script_sig.is_empty());
@@ -845,8 +856,8 @@ mod tests {
             Network::Bitcoin,
         )
         .expect("valid");
-        assert_eq!(p2tr.address_type, "Taproot P2TR");
-        assert_eq!(p2tr.dust_sats, 330);
+        assert_eq!(p2tr.script_type, "Taproot P2TR");
+        assert_eq!(p2tr.dust_satoshis, 330);
         assert!(p2tr.supported_for_sweep);
 
         assert!(check_address(

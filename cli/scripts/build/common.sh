@@ -12,6 +12,9 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DIST_DIR="$PROJECT_ROOT/dist"
 TARGET_DIR="$PROJECT_ROOT/target"
 
+# Keep build artifacts group-writable for shared-group checkouts.
+umask 0002
+
 # Ensure directories exist
 mkdir -p "$DIST_DIR"
 
@@ -62,6 +65,7 @@ copy_binary() {
     if [[ -f "$src" ]]; then
         info "Copying $(basename "$src") to $dest"
         cp -v "$src" "$dest" || error "Failed to copy $src to $dest"
+        chmod g+rw "$dest" 2>/dev/null || true
     else
         error "Binary not found: $src"
     fi
@@ -86,4 +90,6 @@ post_process_binary() {
         info "Compressing $binary_path with UPX..."
         upx --best "$binary_path" 2>/dev/null || true
     fi
+
+    chmod g+rw "$binary_path" 2>/dev/null || true
 }

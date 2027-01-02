@@ -43,7 +43,7 @@ impl AddressScheme {
         }
     }
 
-    /// The common name used in the human readable `address_type` output.
+    /// The common name used in the human readable `script_type` output.
     pub const fn common_name(self) -> &'static str {
         match self {
             Self::P2pkh => "Legacy P2PKH",

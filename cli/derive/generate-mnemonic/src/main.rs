@@ -12,5 +12,5 @@ fn main() {
         cli::parse_strength_args(&cli::argv()),
     );
 
-    cli::print_json(mnemonic::generate_report(strength), 4);
+    cli::print_json(mnemonic::generate_report(strength));
 }

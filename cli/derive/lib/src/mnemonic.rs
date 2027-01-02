@@ -74,10 +74,10 @@ pub fn generate_report(strength_bits: usize) -> Result<GeneratedMnemonicReport> 
     let master = ExtendedKey::master(&seed)?;
 
     Ok(GeneratedMnemonicReport {
-        style: STYLE,
+        description: STYLE,
         bip39_mnemonic: mnemonic.to_string(),
         bip39_seed: hex::encode(seed),
-        bip32_root_key: master.to_extended_private(KeyVersion::Xpub),
+        xprv: master.to_extended_private(KeyVersion::Xpub),
     })
 }
 

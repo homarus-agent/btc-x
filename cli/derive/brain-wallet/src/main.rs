@@ -15,5 +15,5 @@ fn main() {
         cli::parse_passphrase_args(&program, &args),
     );
 
-    cli::print_json(brain_wallet::derive(&passphrase), 4);
+    cli::print_json(brain_wallet::derive(&passphrase));
 }

@@ -7,9 +7,13 @@
 //!
 //! # One intentional deviation
 //!
-//! `fixtures/m-86h-0h-0h-i.json` has its `derivation_path` values rewritten.
+//! `fixtures/m-86h-0h-0h-i.json` has its `derivation` values rewritten.
 //! The Python script derives `m/86'/0'/0'/0/{i}` but prints `m/86'/0'/0'/{i}`;
 //! the fixture records the path the keys were really produced from.
+//!
+//! Fixture key names are normalised to the shared JSON naming convention
+//! (for example `address_type` -> `script_type`, `wif` -> `private_key_wif`);
+//! the values are unchanged.
 
 use std::path::{Path, PathBuf};
 
