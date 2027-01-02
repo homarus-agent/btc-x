@@ -6,13 +6,15 @@ grouped by template, including uncompressed WIFs.
 ## Synopsis
 
 ```bash
-./dist/all-address-types [-h] [-V] [-n COUNT] [--count COUNT] [mnemonic]
+./dist/all-address-types [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]
 ```
 
 ## Arguments
 
-- `mnemonic` — optional quoted 12- or 24-word BIP39 mnemonic. Defaults to
+- `--mnemonic MNEMONIC` — optional quoted 12- or 24-word BIP39 mnemonic.
+  Defaults to
   `abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about`.
+  `--mnemonic=MNEMONIC` is also accepted.
 - `-n COUNT`, `--count COUNT` — number of addresses per indexed template
   (default: `1`). `--count=N` is also accepted.
 
@@ -61,8 +63,8 @@ per requested count entry as appropriate.
 ./dist/all-address-types
 
 # Five addresses per template from your mnemonic
-./dist/all-address-types 5 "word1 word2 ... word12"
+./dist/all-address-types --count 5 --mnemonic "word1 word2 ... word12"
 
 # Extract every address
-./dist/all-address-types 10 | jq -r '.templates[].addresses[].address'
+./dist/all-address-types --count=10 | jq -r '.templates[].addresses[].address'
 ```

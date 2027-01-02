@@ -10,15 +10,17 @@ uncompressed public key, P2PKH address, uncompressed WIF, and the OpenSSL
 ## Synopsis
 
 ```bash
-./dist/pre-hd-keygen [-h] [-V] [--selftest] [--] [PRIVATE_KEY_HEX]
+./dist/pre-hd-keygen [-h] [-V] [--selftest] [--private-key PRIVATE_KEY_HEX]
 ```
 
-## Arguments
+## Options
 
-- `PRIVATE_KEY_HEX` — optional hex private key (1 to 64 hex characters, optional
-  `0x` prefix). A random key is generated when omitted.
+- `--private-key PRIVATE_KEY_HEX` — optional hex private key (1 to 64 hex
+  characters, optional `0x` prefix). A random key is generated when omitted.
+  `--private-key=HEX` is also accepted.
 - `--selftest` — verify against the private key `1` test vector
-- `--` — end of options
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Output
 
@@ -45,7 +47,7 @@ Prints JSON to stdout with fields:
 ./dist/pre-hd-keygen
 
 # Convert an existing private key
-./dist/pre-hd-keygen 0000000000000000000000000000000000000000000000000000000000000001
+./dist/pre-hd-keygen --private-key 0000000000000000000000000000000000000000000000000000000000000001
 
 # Verify the built-in test vector
 ./dist/pre-hd-keygen --selftest

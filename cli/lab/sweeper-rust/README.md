@@ -77,10 +77,10 @@ address, and the fee strategy.
 
 ```bash
 cargo build --release
-RUST_LOG=info cargo run --release -- config.local.toml
+RUST_LOG=info cargo run --release -- --config config.local.toml
 ```
 
-The binary defaults to `config.toml` when no path argument is given.
+The binary defaults to `config.toml` when `--config` is omitted.
 
 ## Notes before building
 

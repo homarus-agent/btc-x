@@ -61,7 +61,7 @@ while true; do
 			--timeout 8 \
 			--report "./report-pass${pass}-${n}.json" \
 			--api "$APIS" \
-			"$seed" "$DESTINATION" \
+			--mnemonic "$seed" --destination "$DESTINATION" \
 			2> >(grep -v "${FILTER[@]}" >&2)
 		rc=$?
 		elapsed=$((SECONDS - start))

@@ -1,19 +1,42 @@
 # create-tx
 
-Creates an unsigned Bitcoin transaction from a JSON request or `key=value`
-overrides and writes the hex-encoded transaction to stdout.
+Creates an unsigned Bitcoin transaction from a JSON request and optional named
+parameters, and writes the hex-encoded transaction to stdout.
 
 ## Synopsis
 
 ```bash
-./dist/create-tx [-h] [-V] [--] [JSON | -] [key=value ...]
+./dist/create-tx [-h] [-V] [--request JSON | -] [options]
 ```
 
 ## Input
 
-The JSON request can be passed as a positional argument or read from stdin when
-omitted or when `-` is used. Fields may also be overridden with repeatable
-`key=value` parameters.
+The JSON request is passed with `--request`, or read from stdin when `--request`
+is omitted or is `-`. Fields may also be set or overridden with named options.
+
+## Options
+
+- `--request JSON | -` — request JSON; `-` means stdin. `--request=JSON` is
+  also accepted.
+- `--utxos JSON` — JSON array of inputs: `txid`, `vout`, `amount`, and either
+  `address` or `script_pubkey`
+- `--outputs JSON` — JSON array of outputs: `address` and `amount`
+- `--change-address ADDRESS` — optional change address; `""` or `null` skips
+  change
+- `--fee-rate NUMBER` — fee rate in satoshis per vbyte
+- `--coin-selection STRATEGY` — one of `smallest_first`, `largest_first`,
+  `random`, or `branch_and_bound`
+- `--rbf`, `--no-rbf` — enable or disable replace-by-fee
+- `--lock-time INTEGER` — optional lock time; `""` or `null` skips it
+- `--transaction-version INTEGER` — optional transaction version
+- `--dust-limit SATOSHIS` — optional dust limit
+- `--min-change SATOSHIS` — optional minimum change
+- `--shuffle-inputs`, `--no-shuffle-inputs` — shuffle inputs or not
+- `--shuffle-outputs`, `--no-shuffle-outputs` — shuffle outputs or not
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
+
+All value-taking options accept both `--name VALUE` and `--name=VALUE`.
 
 ### Request fields
 
@@ -26,7 +49,7 @@ omitted or when `-` is used. Fields may also be overridden with repeatable
   `branch_and_bound`
 - `rbf` — optional boolean
 - `lock_time` — optional integer; `""` or `null` skips it
-- `version` — optional integer
+- `version` — optional integer (use `--transaction-version` on the command line)
 - `dust_limit` — optional integer, satoshis
 - `min_change` — optional integer, satoshis
 - `shuffle_inputs` — optional boolean
@@ -40,12 +63,12 @@ Prints only the unsigned transaction hex on stdout.
 
 - `0` success
 - `1` runtime failure (transaction creation failed)
-- `2` usage error (bad arguments, malformed JSON or invalid override)
+- `2` usage error (bad arguments, malformed JSON or invalid option)
 
 ## Examples
 
 ```bash
-./dist/create-tx '{
+./dist/create-tx --request '{
   "utxos": [
     {
       "txid": "3832f861eb0fd967fd079da2ee90e415d295dbc81bfb895b73a220aa689c89eb",
@@ -67,5 +90,5 @@ Prints only the unsigned transaction hex on stdout.
 }'
 
 cat request.json | ./dist/create-tx
-./dist/create-tx request.json fee_rate=10 rbf=true
+./dist/create-tx --request request.json --fee-rate 10 --rbf
 ```

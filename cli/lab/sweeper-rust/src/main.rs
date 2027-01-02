@@ -284,12 +284,92 @@ fn spawn_zmq_listener(endpoint: String, sender: mpsc::Sender<Transaction>) {
     });
 }
 
+fn program_name() -> String {
+    std::env::args()
+        .next()
+        .map(|arg| {
+            std::path::Path::new(&arg)
+                .file_name()
+                .map_or_else(|| arg.clone(), |name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| "sweeper-rust".to_string())
+}
+
+fn usage(program: &str) -> String {
+    format!(
+        "usage: {program} [-h] [-V] [-c CONFIG] [--config CONFIG]\n\n\
+         Watch derived addresses over ZMQ and sweep deposits with RBF fee bumps.\n\n\
+         options:\n  \
+         -h, --help        (flag) show this help message and exit\n  \
+         -V, --version     (flag) print '{program} <version>' and exit\n  \
+         -c, --config CONFIG\n                      \
+         (PATH, optional) configuration file (default: config.toml).\n                      \
+         Both --config PATH and --config=PATH accepted.\n"
+    )
+}
+
+fn usage_error(program: &str, message: &str) -> ! {
+    eprintln!("{program}: error: {message}");
+    eprintln!("Try '{program} --help' for more information.");
+    std::process::exit(2);
+}
+
+fn parse_args(program: &str) -> std::result::Result<String, i32> {
+    let mut config = "config.toml".to_string();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut index = 0;
+
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(program));
+                return Err(0);
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return Err(0);
+            }
+            "-c" | "--config" => {
+                index += 1;
+                config = args
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(|| {
+                        usage_error(program, &format!("argument {arg}: expected one argument"))
+                    })?;
+            }
+            other if other.starts_with("--config=") => {
+                config = other
+                    .strip_prefix("--config=")
+                    .expect("checked prefix")
+                    .to_string();
+            }
+            other if other.starts_with('-') => {
+                usage_error(program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    program,
+                    &format!("unexpected positional argument '{other}'; use --config"),
+                );
+            }
+        }
+        index += 1;
+    }
+
+    Ok(config)
+}
+
 fn main() -> Result<()> {
     env_logger::init();
 
-    let args: Vec<String> = std::env::args().collect();
-    let config_path = args.get(1).map(|s| s.as_str()).unwrap_or("config.toml");
-    let cfg = load_config(config_path)?;
+    let program = program_name();
+    let config_path = match parse_args(&program) {
+        Ok(path) => path,
+        Err(code) => std::process::exit(code),
+    };
+    let cfg = load_config(&config_path)?;
 
     let network = match cfg.network.as_str() {
         "bitcoin" => Network::Bitcoin,

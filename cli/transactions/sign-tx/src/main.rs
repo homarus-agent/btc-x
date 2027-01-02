@@ -12,7 +12,7 @@
 //! supplied address before it signs. It also verifies each signature it
 //! produces. A transaction is never returned with an input that was not signed.
 //!
-//! Input JSON (stdin or the first argument):
+//! Input JSON (stdin or `--request`):
 //!
 //! ```json
 //! {
@@ -62,7 +62,7 @@ struct SignInput {
     amount: Option<u64>,
 }
 
-/// The request accepted on stdin (or as the first argument).
+/// The request accepted on stdin (or with `--request`).
 #[derive(Debug, Deserialize)]
 struct SignTxRequest {
     unsigned_tx_hex: String,
@@ -539,13 +539,11 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--json | --no-json] [JSON | -]\n\
-               {program} --check-address <ADDRESS> [--json]\n\n\
+        "usage: {program} [-h] [-V] [--json | --no-json] [--request JSON | -]\n\
+               {program} --check-address ADDRESS [--json]\n\n\
          Sign P2PKH, P2WPKH, P2SH-P2WPKH and P2TR inputs. The signed transaction\n\
          hex (or a JSON report with --json) is written to stdout; diagnostics\n\
          go to stderr.\n\n\
-         positional arguments:\n  \
-         JSON          (STRING, optional) request JSON; '-' or omission means stdin\n\n\
          request JSON fields:\n  \
          unsigned_tx_hex  (STRING, required) hex-encoded unsigned transaction\n  \
          inputs           (ARRAY, required) one entry per transaction input:\n  \
@@ -553,11 +551,13 @@ fn usage(program: &str) -> String {
            address          (STRING, required) address the key must control\n  \
            amount           (INTEGER, optional) satoshis spent; required for\n                            segwit and taproot inputs\n\n\
          options:\n  \
-         -h, --help           (flag) show this help message and exit\n  \
-         -V, --version        (flag) print '{program} <version>' and exit\n  \
-         --json, --no-json    (flag pair) select or suppress the JSON report\n  \
-         --check-address ADDR (STRING) describe an address without signing\n  \
-         --                   end of options\n\n\
+         -h, --help              (flag) show this help message and exit\n  \
+         -V, --version           (flag) print '{program} <version>' and exit\n  \
+         --json, --no-json       (flag pair) select or suppress the JSON report\n  \
+         --request JSON | -      (STRING, optional) request JSON; '-' or omission\n                                 \
+         means stdin. Both --request JSON and --request=JSON accepted.\n  \
+         --check-address ADDRESS (STRING) describe an address without signing. Both\n                                 \
+         --check-address ADDR and --check-address=ADDR accepted.\n\n\
          exit codes:\n\
            0  success\n\
            1  runtime failure (signing error or invalid request data)\n\
@@ -579,58 +579,70 @@ fn main() -> ExitCode {
     let mut json = false;
     let mut check: Option<String> = None;
     let mut request_arg: Option<String> = None;
-    let mut after_terminator = false;
 
     let rest: Vec<String> = all_args.into_iter().skip(1).collect();
     let mut index = 0;
     while index < rest.len() {
         let arg = rest[index].as_str();
-        if !after_terminator {
-            match arg {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return ExitCode::SUCCESS;
-                }
-                "-V" | "--version" => {
-                    println!("{} {}", program, env!("CARGO_PKG_VERSION"));
-                    return ExitCode::SUCCESS;
-                }
-                "--json" => {
-                    json = true;
-                    index += 1;
-                    continue;
-                }
-                "--no-json" => {
-                    json = false;
-                    index += 1;
-                    continue;
-                }
-                "--check-address" => {
-                    let value = match rest.get(index + 1) {
-                        Some(value) => value.clone(),
-                        None => {
-                            return usage_error(&program, "--check-address requires an address")
-                        }
-                    };
-                    check = Some(value);
-                    index += 2;
-                    continue;
-                }
-                "--" => {
-                    after_terminator = true;
-                    index += 1;
-                    continue;
-                }
-                other if other.starts_with('-') && other != "-" => {
-                    return usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return ExitCode::SUCCESS;
+            }
+            "-V" | "--version" => {
+                println!("{} {}", program, env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            "--json" => json = true,
+            "--no-json" => json = false,
+            "--request" => {
+                index += 1;
+                let value = match rest.get(index) {
+                    Some(value) => value.clone(),
+                    None => {
+                        return usage_error(&program, "--request requires a JSON value")
+                    }
+                };
+                request_arg = Some(value);
+            }
+            other if other.starts_with("--request=") => {
+                request_arg = Some(
+                    other
+                        .strip_prefix("--request=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            "--check-address" => {
+                index += 1;
+                let value = match rest.get(index) {
+                    Some(value) => value.clone(),
+                    None => {
+                        return usage_error(&program, "--check-address requires an address")
+                    }
+                };
+                check = Some(value);
+            }
+            other if other.starts_with("--check-address=") => {
+                check = Some(
+                    other
+                        .strip_prefix("--check-address=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') && other != "-" => {
+                return usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                return usage_error(
+                    &program,
+                    &format!(
+                        "unexpected positional argument '{other}'; use --request or --check-address"
+                    ),
+                );
             }
         }
-        if request_arg.is_some() {
-            return usage_error(&program, "only one JSON argument is accepted (see --help)");
-        }
-        request_arg = Some(arg.to_string());
         index += 1;
     }
 
@@ -691,7 +703,7 @@ fn read_stdin(program: &str) -> std::result::Result<String, ExitCode> {
     if std::io::stdin().is_terminal() {
         return Err(usage_error(
             program,
-            "no JSON given; pass an argument or pipe input (see --help)",
+            "no request JSON given; pass --request or pipe input (see --help)",
         ));
     }
     let mut buffer = String::new();

@@ -123,19 +123,18 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] [-n] [--] <signed_transaction_hex>\n\n\
+        "usage: {program} [-h] [-V] [-v] [-n] --transaction-hex HEX\n\n\
          Broadcast a signed Bitcoin transaction to the Blockstream Esplora API.\n\
          Only the resulting txid is written to stdout; progress and warnings go\n\
          to stderr.\n\n\
-         positional arguments:\n  \
-         signed_transaction_hex  (STRING, required) hex-encoded transaction, or\n                              \
-         '-' to read it from stdin\n\n\
          options:\n  \
-         -h, --help     (flag) show this help message and exit\n  \
-         -V, --version  (flag) print '{program} <version>' and exit\n  \
-         -v, --verbose  (flag) print a success confirmation to stderr\n  \
-         -n, --dry-run  (flag) validate the transaction but do not broadcast\n  \
-         --             end of options\n\n\
+         -h, --help                (flag) show this help message and exit\n  \
+         -V, --version             (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose             (flag) print a success confirmation to stderr\n  \
+         -n, --dry-run             (flag) validate the transaction but do not broadcast\n  \
+         --transaction-hex HEX     (STRING, required) hex-encoded transaction, or\n                                    \
+         '-' to read it from stdin. Both --transaction-hex HEX and\n                                    \
+         --transaction-hex=HEX accepted.\n\n\
          environment:\n  \
          BTCX_API_URL     comma-separated Esplora API roots (default: Blockstream)\n  \
          BTCX_HTTP_TIMEOUT  HTTP timeout in seconds (default: 30)\n\n\
@@ -169,53 +168,65 @@ fn main() {
 
     let mut verbose = false;
     let mut dry_run = false;
-    let mut after_terminator = false;
-    let mut positionals: Vec<String> = Vec::new();
+    let mut hex_option: Option<String> = None;
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut index = 0;
 
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
-                }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "-v" | "--verbose" => {
-                    verbose = true;
-                    continue;
-                }
-                "-n" | "--dry-run" => {
-                    dry_run = true;
-                    continue;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') && other != "-" => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return;
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "-v" | "--verbose" => verbose = true,
+            "-n" | "--dry-run" => dry_run = true,
+            "--transaction-hex" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --transaction-hex: expected one argument")
+                });
+                hex_option = Some(value.clone());
+            }
+            other if other.starts_with("--transaction-hex=") => {
+                hex_option = Some(
+                    other
+                        .strip_prefix("--transaction-hex=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') && other != "-" => {
+                usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    &program,
+                    &format!(
+                        "unexpected positional argument '{other}'; use --transaction-hex"
+                    ),
+                );
             }
         }
-        positionals.push(arg.clone());
+        index += 1;
     }
 
-    if positionals.len() != 1 {
-        usage_error(&program, "exactly one signed transaction hex is required");
-    }
+    let hex_value = hex_option.unwrap_or_else(|| {
+        usage_error(&program, "--transaction-hex is required (see --help)")
+    });
 
-    let tx_hex = if positionals[0] == "-" {
+    let tx_hex = if hex_value == "-" {
         let mut buffer = String::new();
         if let Err(error) = std::io::stdin().read_to_string(&mut buffer) {
             usage_error(&program, &format!("failed to read stdin: {error}"));
         }
         buffer.trim().to_string()
     } else {
-        positionals[0].trim().to_string()
+        hex_value.trim().to_string()
     };
 
     if !valid_hex(&tx_hex) {

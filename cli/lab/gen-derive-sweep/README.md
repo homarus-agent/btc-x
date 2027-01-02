@@ -41,13 +41,13 @@ each script; adjust it if your binaries live elsewhere.
 Check one seed phrase:
 
 ```bash
-./seed-sweep.sh --mnemonic-file seed.txt bc1qYOURADDRESSHERE
+./seed-sweep.sh --mnemonic-file seed.txt --destination bc1qYOURADDRESSHERE
 ```
 
 Safe test (signs but does NOT send anything):
 
 ```bash
-./seed-sweep.sh --mnemonic-file seed.txt --dry-run bc1qYOURADDRESSHERE
+./seed-sweep.sh --mnemonic-file seed.txt --dry-run --destination bc1qYOURADDRESSHERE
 ```
 
 Run from this directory. `./seed-sweep.sh --help` prints the full usage.
@@ -66,8 +66,9 @@ Run from this directory. `./seed-sweep.sh --help` prints the full usage.
 - `--fee-target N` — confirmation target for fee estimation (default 2).
 - `--max-fee-percent N` — refuse to broadcast if the fee exceeds N percent of
   the swept amount (default 10).
-- `--mnemonic-file FILE` — read the seed from a file instead of the command
-  line.
+- `--mnemonic M` — the seed phrase, or `-` to read it from stdin.
+- `--destination ADDRESS` — destination address for the sweep.
+- `--mnemonic-file FILE` — read the seed from a file instead of `--mnemonic`.
 - `--bin-dir DIR` — directory holding the btcx binaries.
 - `--report FILE` — save a public JSON summary (no keys).
 - `--dry-run` — build, sign, and verify, but don't broadcast. Use this first.

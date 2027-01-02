@@ -5,14 +5,16 @@ Looks up a Bitcoin transaction by txid using the Blockstream Esplora API.
 ## Synopsis
 
 ```bash
-./dist/blockstream-tx [-h] [-V] [-v] [--] <txid>
+./dist/blockstream-tx [-h] [-V] [-v] --txid TXID
 ```
 
-## Arguments
+## Options
 
-- `txid` — required 64-character hexadecimal transaction ID.
+- `--txid TXID` — required 64-character hexadecimal transaction ID.
+  `--txid=TXID` is also accepted.
 - `-v`, `--verbose` — print a human-readable summary to stderr.
-- `--` — end of options.
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Output
 
@@ -36,6 +38,6 @@ fields such as:
 ## Examples
 
 ```bash
-./dist/blockstream-tx 3832f861eb0fd967fd079da2ee90e415d295dbc81bfb895b73a220aa689c89eb
-./dist/blockstream-tx -v 3832f861eb0fd967fd079da2ee90e415d295dbc81bfb895b73a220aa689c89eb
+./dist/blockstream-tx --txid 3832f861eb0fd967fd079da2ee90e415d295dbc81bfb895b73a220aa689c89eb
+./dist/blockstream-tx -v --txid 3832f861eb0fd967fd079da2ee90e415d295dbc81bfb895b73a220aa689c89eb
 ```

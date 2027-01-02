@@ -34,7 +34,7 @@ REPORT_FILE=""
 BIN_DIR="../../cli/dist"
 
 # One binary per derivation path template under $BIN_DIR. Each is called with
-# "-n $COUNT <mnemonic>" and returns JSON with an "addresses" array.
+# "--count $COUNT --mnemonic $mnemonic" and returns JSON with an "addresses" array.
 DERIVATION_TOOLS=(
     m-0-i
     m-44h-0h-0h-0-i
@@ -46,12 +46,11 @@ DERIVATION_TOOLS=(
 )
 
 MNEMONIC=""
+MNEMONIC_ARG=""
 MNEMONIC_FILE=""
-SEED_ARG=""
 DESTINATION=""
 ADDRESS_TYPES=""
 REQUESTED_TYPES=()
-POSITIONAL=()
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -122,19 +121,19 @@ normalize_utxos() {
 
 usage() {
     cat <<'EOF'
-Usage: seed-sweep.sh [OPTIONS] <mnemonic|-> <destination-address>
+Usage: seed-sweep.sh [OPTIONS] --mnemonic <mnemonic|-> --destination <address>
 
 Derives the first N addresses for every derivation template from one BIP39
 mnemonic, checks their balances, stops at the first funded address and sweeps
-its spendable outputs to <destination-address>.
+its spendable outputs to --destination.
 
 WARNING: this signs and broadcasts a transaction that moves real bitcoin,
 without a confirmation prompt. Try --dry-run first.
 
-Arguments:
-  <mnemonic|->         BIP39 mnemonic. Pass - to read it from stdin, or use
+Required options:
+      --mnemonic M     BIP39 mnemonic. Pass - to read it from stdin, or use
                        --mnemonic-file to keep it out of argv and shell history.
-  <destination-address>
+      --destination ADDRESS
                        Mainnet address that receives the sweep (1..., 3...,
                        bc1q... or bc1p...).
 
@@ -159,7 +158,7 @@ Options:
                        abort if the fee exceeds N percent of the swept amount
                        (default: 10)
       --mnemonic-file F
-                       read the mnemonic from F instead of the argument
+                       read the mnemonic from F instead of --mnemonic
       --bin-dir DIR    directory holding the btcx binaries (default: ../../cli/dist)
       --report FILE    write a public JSON report (no keys) to FILE
       --dry-run        build, sign and verify, but do not broadcast
@@ -173,11 +172,12 @@ Exit codes:
   4  the scan was incomplete because some addresses could not be queried
 
 Examples:
-  ./seed-sweep.sh --mnemonic-file ./seed.txt bc1q...
-  ./seed-sweep.sh --mnemonic-file ./seed.txt --dry-run bc1q...
-  ./seed-sweep.sh --mnemonic-file ./seed.txt --address-type p2wpkh bc1q...
+  ./seed-sweep.sh --mnemonic-file ./seed.txt --destination bc1q...
+  ./seed-sweep.sh --mnemonic-file ./seed.txt --dry-run --destination bc1q...
+  ./seed-sweep.sh --mnemonic-file ./seed.txt --address-type p2wpkh --destination bc1q...
   ./seed-sweep.sh --mnemonic-file ./seed.txt \
-      --api https://blockstream.info/api,https://mempool.space/api,https://mempool.emzy.de/api bc1q...
+      --api https://blockstream.info/api,https://mempool.space/api,https://mempool.emzy.de/api \
+      --destination bc1q...
 EOF
 }
 
@@ -219,8 +219,14 @@ canonical_address_type() {
 # Command line
 # ---------------------------------------------------------------------------
 parse_args() {
+    local arg
     while (($#)); do
-        case "$1" in
+        arg="$1"
+        case "$arg" in
+            --mnemonic=*) MNEMONIC_ARG="${arg#*=}"; shift ;;
+            --destination=*) DESTINATION="${arg#*=}"; shift ;;
+            --mnemonic) need_value "$@"; MNEMONIC_ARG="$2"; shift 2 ;;
+            --destination) need_value "$@"; DESTINATION="$2"; shift 2 ;;
             -n | --count) need_value "$@"; COUNT="$2"; shift 2 ;;
             --address-type | --type) need_value "$@"; REQUESTED_TYPES+=("$2"); shift 2 ;;
             --api) need_value "$@"; API_POOL="${2%/}"; shift 2 ;;
@@ -235,23 +241,19 @@ parse_args() {
             --dry-run) DRY_RUN=true; shift ;;
             -h | --help) usage; exit 0 ;;
             --version) version; exit 0 ;;
-            --) shift; POSITIONAL+=("$@"); break ;;
-            -) POSITIONAL+=("-"); shift ;;
-            -*) die "unknown argument: $1 (try --help)" ;;
-            *) POSITIONAL+=("$1"); shift ;;
+            -*) die "unknown argument: $arg (try --help)" ;;
+            *) die "unexpected positional argument: $arg (use --mnemonic and --destination)" ;;
         esac
     done
 
-    if [[ -n "$MNEMONIC_FILE" ]]; then
-        ((${#POSITIONAL[@]} == 1)) ||
-            die "with --mnemonic-file, pass exactly one argument: the destination address"
-        DESTINATION="${POSITIONAL[0]}"
-    else
-        ((${#POSITIONAL[@]} == 2)) ||
-            die "usage: seed-sweep.sh [OPTIONS] <mnemonic|-> <destination-address>"
-        SEED_ARG="${POSITIONAL[0]}"
-        DESTINATION="${POSITIONAL[1]}"
+    if [[ -n "$MNEMONIC_FILE" && -n "$MNEMONIC_ARG" ]]; then
+        die "use either --mnemonic or --mnemonic-file, not both"
     fi
+    if [[ -z "$MNEMONIC_FILE" && -z "$MNEMONIC_ARG" ]]; then
+        die "usage: seed-sweep.sh [OPTIONS] --mnemonic <mnemonic|-> --destination <address>"
+    fi
+    [[ -n "$DESTINATION" ]] ||
+        die "--destination is required (usage: seed-sweep.sh [OPTIONS] --mnemonic <mnemonic|-> --destination <address>)"
 }
 
 validate_options() {
@@ -341,7 +343,7 @@ read_mnemonic() {
             warn "mnemonic file is mode $mode; consider: chmod 600 $MNEMONIC_FILE"
         fi
         MNEMONIC="$(<"$MNEMONIC_FILE")"
-    elif [[ "$SEED_ARG" == "-" ]]; then
+    elif [[ "$MNEMONIC_ARG" == "-" ]]; then
         if [[ -t 0 ]]; then
             printf 'BIP39 mnemonic (input hidden): ' >&2
             IFS= read -rs MNEMONIC || die "failed to read mnemonic"
@@ -350,9 +352,9 @@ read_mnemonic() {
             IFS= read -r MNEMONIC || true
         fi
     else
-        MNEMONIC="$SEED_ARG"
+        MNEMONIC="$MNEMONIC_ARG"
         warn "the mnemonic is on the command line; it can leak through ps and shell history"
-        warn "prefer --mnemonic-file or: seed-sweep.sh - <destination>"
+        warn "prefer --mnemonic-file or: seed-sweep.sh --mnemonic - --destination <address>"
     fi
 
     MNEMONIC="$(normalize_mnemonic "${MNEMONIC:-}")"
@@ -416,7 +418,7 @@ derive_addresses() {
 
     for name in "${available[@]}"; do
         tool="$(find_binary "$name")"
-        json="$("$tool" -n "$COUNT" "$MNEMONIC")" ||
+        json="$("$tool" --count "$COUNT" --mnemonic "$MNEMONIC")" ||
             die "address derivation failed ($name)"
         [[ -n "$json" ]] || die "$name produced no output"
 
@@ -592,7 +594,7 @@ scan_for_funds() {
         # fetch-utxos retries 429/5xx itself; retry once more here.
         utxos=""
         for attempt in 1 2; do
-            if utxos="$(run_api "$REQUEST_NO" "$FETCH_UTXOS" "$address" 2>"$WORK_DIR/fetch.err")"; then
+            if utxos="$(run_api "$REQUEST_NO" "$FETCH_UTXOS" --address "$address" 2>"$WORK_DIR/fetch.err")"; then
                 break
             fi
             utxos=""
@@ -703,7 +705,7 @@ choose_fee_rate() {
     fi
 
     local estimate
-    estimate="$(run_api "$REQUEST_NO" "$ESTIMATE_FEE" "$FEE_TARGET" 2>/dev/null || true)"
+    estimate="$(run_api "$REQUEST_NO" "$ESTIMATE_FEE" --blocks "$FEE_TARGET" 2>/dev/null || true)"
     RATE="$(sed -n 's/.*: \([0-9][0-9.]*\) sat\/vByte.*/\1/p' <<<"$estimate" | head -1)"
 
     if [[ -n "$RATE" ]]; then
@@ -901,7 +903,7 @@ broadcast_sweep() {
     info "Broadcasting ..."
 
     local out txid
-    out="$(run_api "$REQUEST_NO" "$BROADCAST_TX" "$SIGNED_HEX")" || die "broadcast failed"
+    out="$(run_api "$REQUEST_NO" "$BROADCAST_TX" --transaction-hex "$SIGNED_HEX")" || die "broadcast failed"
     txid="$(sed -n 's/^Transaction ID (txid): //p' <<<"$out" | head -1)"
 
     if [[ "$txid" != "$TXID" ]]; then

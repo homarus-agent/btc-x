@@ -1,29 +1,39 @@
 //! Create an unsigned Bitcoin transaction from a JSON request.
 //!
-//! The request is read from the first positional argument (or stdin when it is
-//! omitted or `-`). Optional fields may also be set with `key=value` parameters,
-//! so callers do not have to build a complete JSON document. The hex-encoded
+//! The request is supplied with `--request` (or read from stdin when it is
+//! omitted or `-`). Optional fields may also be set with named options, so
+//! callers do not have to build a complete JSON document. The hex-encoded
 //! unsigned transaction is written to stdout.
 
 use std::io::{self, IsTerminal, Read};
 
 use btcx_lib::{create_unsigned, CoinSelectionStrategy, CreateTxRequest, Network};
 
-/// Parameters accepted as `key=value` overrides on top of the JSON request.
-const OVERRIDE_KEYS: [&str; 12] = [
-    "utxos",
-    "outputs",
-    "change_address",
-    "fee_rate",
-    "coin_selection",
-    "rbf",
-    "lock_time",
-    "version",
-    "dust_limit",
-    "min_change",
-    "shuffle_inputs",
-    "shuffle_outputs",
+/// Value-taking option names, mapped to their request field names.
+const VALUE_OPTIONS: [(&str, &str); 9] = [
+    ("--utxos", "utxos"),
+    ("--outputs", "outputs"),
+    ("--change-address", "change_address"),
+    ("--fee-rate", "fee_rate"),
+    ("--coin-selection", "coin_selection"),
+    ("--lock-time", "lock_time"),
+    ("--transaction-version", "version"),
+    ("--dust-limit", "dust_limit"),
+    ("--min-change", "min_change"),
 ];
+
+/// Returns the request field for a value-taking option name.
+fn option_field(flag: &str) -> Option<&'static str> {
+    VALUE_OPTIONS
+        .iter()
+        .find_map(|(name, field)| (*name == flag).then_some(*field))
+}
+
+/// Splits a `--name=value` option into its flag and value.
+fn split_inline_option(arg: &str) -> Option<(&str, &str)> {
+    let (flag, value) = arg.split_once('=')?;
+    option_field(flag).map(|_| (flag, value))
+}
 
 /// Returns the invoked program's file name, without any directory component.
 fn program_name(args: &[String], fallback: &str) -> String {
@@ -38,34 +48,33 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--] [JSON | -] [key=value ...]\n\n\
-         Create an unsigned Bitcoin transaction. The JSON request may be given as\n\
-         a positional argument, read from stdin when omitted (or when '-' is used),\n\
-         and its fields may be overridden with key=value parameters.\n\n\
-         positional arguments:\n  \
-         JSON            (STRING, optional) the request JSON; '-' means stdin\n  \
-         key=value       (STRING, optional) override a request field; repeatable\n\n\
-         JSON fields / override keys:\n  \
-         utxos             (JSON array, required) inputs: txid, vout, amount, and\n                           address or script_pubkey\n  \
-         outputs           (JSON array, required) outputs: address and amount\n  \
-         change_address    (STRING, optional) '' or null skips this field\n  \
-         fee_rate          (NUMBER, optional) satoshis per vbyte\n  \
-         coin_selection    (STRING, optional) smallest_first, largest_first,\n                           random or branch_and_bound\n  \
-         rbf               (BOOLEAN, optional) true or false\n  \
-         lock_time         (INTEGER, optional) '' or null skips this field\n  \
-         version           (INTEGER, optional)\n  \
-         dust_limit        (INTEGER, optional) satoshis\n  \
-         min_change        (INTEGER, optional) satoshis\n  \
-         shuffle_inputs    (BOOLEAN, optional) true or false\n  \
-         shuffle_outputs   (BOOLEAN, optional) true or false\n\n\
+        "usage: {program} [-h] [-V] [--request JSON | -] [options]\n\n\
+         Create an unsigned Bitcoin transaction. The JSON request is supplied with\n\
+         --request or read from stdin when --request is omitted (or when it is '-').\n\
+         Request fields may be set or overridden with named options.\n\n\
+         Request JSON fields and equivalent options:\n  \
+         utxos             (JSON array, required) --utxos JSON: inputs with txid,\n                           vout, amount, and address or script_pubkey\n  \
+         outputs           (JSON array, required) --outputs JSON: outputs with\n                           address and amount\n  \
+         change_address    (STRING, optional) --change-address ADDRESS; '' or null\n                           skips this field\n  \
+         fee_rate          (NUMBER, optional) --fee-rate NUMBER: satoshis per vbyte\n  \
+         coin_selection    (STRING, optional) --coin-selection STRATEGY:\n                           smallest_first, largest_first, random or\n                           branch_and_bound\n  \
+         rbf               (BOOLEAN, optional) --rbf / --no-rbf\n  \
+         lock_time         (INTEGER, optional) --lock-time INTEGER; '' or null skips\n                           this field\n  \
+         version           (INTEGER, optional) --transaction-version INTEGER\n  \
+         dust_limit        (INTEGER, optional) --dust-limit SATOSHIS\n  \
+         min_change        (INTEGER, optional) --min-change SATOSHIS\n  \
+         shuffle_inputs    (BOOLEAN, optional) --shuffle-inputs / --no-shuffle-inputs\n  \
+         shuffle_outputs   (BOOLEAN, optional) --shuffle-outputs / --no-shuffle-outputs\n\n\
          options:\n  \
-         -h, --help        (flag) show this help message and exit\n  \
-         -V, --version     (flag) print '{program} <version>' and exit\n  \
-         --                end of options\n\n\
+         -h, --help             (flag) show this help message and exit\n  \
+         -V, --version          (flag) print '{program} <version>' and exit\n  \
+         --request JSON | -     (STRING, optional) request JSON; '-' means stdin.\n                                \
+         Both --request JSON and --request=JSON accepted.\n\n\
+         All value-taking options accept both --name VALUE and --name=VALUE.\n\n\
          exit codes:\n\
            0  success (the unsigned transaction hex is on stdout)\n\
            1  runtime failure (transaction creation failed)\n\
-           2  usage error (bad arguments, malformed JSON or an invalid override)\n"
+           2  usage error (bad arguments, malformed JSON or an invalid option)\n"
     )
 }
 
@@ -88,7 +97,7 @@ fn parse_bool(value: &str) -> Result<bool, String> {
     }
 }
 
-/// Applies one `key=value` override to the parsed request.
+/// Applies one named option override to the parsed request.
 fn apply_override(request: &mut CreateTxRequest, key: &str, value: &str) -> Result<(), String> {
     match key {
         "utxos" => {
@@ -154,7 +163,7 @@ fn read_stdin(program: &str) -> String {
     if io::stdin().is_terminal() {
         usage_error(
             program,
-            "no JSON given; pass an argument or pipe input (see --help)",
+            "no request JSON given; pass --request or pipe input (see --help)",
         );
     }
     let mut buffer = String::new();
@@ -168,50 +177,85 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let program = program_name(&args, "create-tx");
 
-    let mut after_terminator = false;
-    let mut json_input: Option<String> = None;
+    let mut request_option: Option<String> = None;
     let mut overrides: Vec<(String, String)> = Vec::new();
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut index = 0;
 
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        if arg == "-h" || arg == "--help" {
+            println!("{}", usage(&program));
+            return;
+        }
+        if arg == "-V" || arg == "--version" {
+            println!("{program} {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        if arg == "--request" {
+            index += 1;
+            let value = rest
+                .get(index)
+                .unwrap_or_else(|| usage_error(&program, "argument --request: expected one argument"));
+            request_option = Some(value.clone());
+            index += 1;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--request=") {
+            request_option = Some(value.to_string());
+            index += 1;
+            continue;
+        }
+
+        match arg {
+            "--rbf" => overrides.push(("rbf".to_string(), "true".to_string())),
+            "--no-rbf" => overrides.push(("rbf".to_string(), "false".to_string())),
+            "--shuffle-inputs" => {
+                overrides.push(("shuffle_inputs".to_string(), "true".to_string()));
+            }
+            "--no-shuffle-inputs" => {
+                overrides.push(("shuffle_inputs".to_string(), "false".to_string()));
+            }
+            "--shuffle-outputs" => {
+                overrides.push(("shuffle_outputs".to_string(), "true".to_string()));
+            }
+            "--no-shuffle-outputs" => {
+                overrides.push(("shuffle_outputs".to_string(), "false".to_string()));
+            }
+            flag if option_field(flag).is_some() => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, &format!("argument {flag}: expected one argument"))
+                });
+                overrides.push((
+                    option_field(flag).expect("checked above").to_string(),
+                    value.clone(),
+                ));
+            }
+            _ => {
+                if let Some((flag, value)) = split_inline_option(arg) {
+                    overrides.push((
+                        option_field(flag).expect("checked by split").to_string(),
+                        value.to_string(),
+                    ));
+                } else if arg.starts_with('-') && arg != "-" {
+                    usage_error(&program, &format!("unrecognized arguments: {arg}"));
+                } else {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "unexpected positional argument '{arg}'; use --request or named options"
+                        ),
+                    );
                 }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') && other != "-" => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
             }
         }
-
-        // A `key=value` token is an override only when the key is one we know;
-        // otherwise it stays a positional JSON argument (which may contain '=').
-        if let Some((key, value)) = arg.split_once('=') {
-            if OVERRIDE_KEYS.contains(&key) {
-                overrides.push((key.to_string(), value.to_string()));
-                continue;
-            }
-        }
-        if json_input.is_some() {
-            usage_error(&program, "only one positional JSON argument is accepted");
-        }
-        json_input = Some(arg.clone());
+        index += 1;
     }
 
-    let raw = match json_input {
-        Some(ref input) if input == "-" => read_stdin(&program),
-        Some(input) => input,
-        None => read_stdin(&program),
+    let raw = match request_option.as_deref() {
+        None | Some("-") => read_stdin(&program),
+        Some(input) => input.to_string(),
     };
 
     let mut request: CreateTxRequest = match serde_json::from_str(&raw) {

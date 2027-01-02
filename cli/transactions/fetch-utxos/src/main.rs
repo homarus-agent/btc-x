@@ -202,16 +202,15 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--] <address>\n\n\
+        "usage: {program} [-h] [-V] --address ADDRESS\n\n\
          Fetch the UTXO set for one Bitcoin address from the Blockstream Esplora\n\
          API. A single JSON report is written to stdout; warnings and errors go\n\
          to stderr.\n\n\
-         positional arguments:\n  \
-         address       (STRING, required) mainnet Bitcoin address\n\n\
          options:\n  \
-         -h, --help    (flag) show this help message and exit\n  \
-         -V, --version (flag) print '{program} <version>' and exit\n  \
-         --            end of options\n\n\
+         -h, --help         (flag) show this help message and exit\n  \
+         -V, --version      (flag) print '{program} <version>' and exit\n  \
+         --address ADDRESS  (STRING, required) mainnet Bitcoin address. Both\n                            \
+         --address ADDRESS and --address=ADDRESS accepted.\n\n\
          environment:\n  \
          BTCX_API_URL               comma-separated Esplora API roots (default: Blockstream)\n  \
          BTCX_HTTP_TIMEOUT          HTTP timeout in seconds (default: 30)\n  \
@@ -255,36 +254,53 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let program = program_name(&args, "fetch-utxos");
 
-    let mut after_terminator = false;
-    let mut positionals: Vec<String> = Vec::new();
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
-                }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+    let mut address_option: Option<String> = None;
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut index = 0;
+
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return;
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--address" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --address: expected one argument")
+                });
+                address_option = Some(value.clone());
+            }
+            other if other.starts_with("--address=") => {
+                address_option = Some(
+                    other
+                        .strip_prefix("--address=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') => {
+                usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    &program,
+                    &format!("unexpected positional argument '{other}'; use --address"),
+                );
             }
         }
-        positionals.push(arg.clone());
+        index += 1;
     }
 
-    if positionals.len() != 1 {
-        usage_error(&program, "exactly one address is required");
-    }
-    let address = positionals[0].trim();
+    let address_value = address_option.unwrap_or_else(|| {
+        usage_error(&program, "--address is required")
+    });
+    let address = address_value.trim();
     if !valid_address(address) {
         usage_error(&program, &format!("invalid Bitcoin address: '{address}'"));
     }

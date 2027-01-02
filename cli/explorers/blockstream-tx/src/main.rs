@@ -96,17 +96,16 @@ fn to_string_pretty<T: serde::Serialize>(value: &T) -> Result<String, String> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] [--] <txid>\n\n\
+        "usage: {program} [-h] [-V] [-v] --txid TXID\n\n\
          Look up a Bitcoin transaction by txid using the Blockstream Esplora API.\n\
          The JSON report is written to stdout; human-readable detail goes to stderr\n\
          only with --verbose.\n\n\
-         positional arguments:\n  \
-         txid          (STRING, required) 64 hexadecimal characters\n\n\
          options:\n  \
          -h, --help    (flag) show this help message and exit\n  \
          -V, --version (flag) print '{program} <version>' and exit\n  \
          -v, --verbose (flag) print a human-readable summary to stderr\n  \
-         --            end of options\n\n\
+         --txid TXID   (STRING, required) 64 hexadecimal characters. Both\n                \
+         --txid TXID and --txid=TXID accepted.\n\n\
          exit codes:\n\
            0  success\n\
            1  runtime failure (network, HTTP or API error)\n\
@@ -183,41 +182,54 @@ fn main() {
     let program = program_name(&args, "blockstream-tx");
 
     let mut verbose = false;
-    let mut after_terminator = false;
-    let mut positionals: Vec<String> = Vec::new();
+    let mut txid_option: Option<String> = None;
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut index = 0;
 
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
-                }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "-v" | "--verbose" => {
-                    verbose = true;
-                    continue;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return;
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "-v" | "--verbose" => verbose = true,
+            "--txid" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --txid: expected one argument")
+                });
+                txid_option = Some(value.clone());
+            }
+            other if other.starts_with("--txid=") => {
+                txid_option = Some(
+                    other
+                        .strip_prefix("--txid=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') => {
+                usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    &program,
+                    &format!("unexpected positional argument '{other}'; use --txid"),
+                );
             }
         }
-        positionals.push(arg.clone());
+        index += 1;
     }
 
-    if positionals.len() != 1 {
-        usage_error(&program, "exactly one txid is required (see --help)");
-    }
-    let txid = positionals[0].trim();
+    let txid_value = txid_option.unwrap_or_else(|| {
+        usage_error(&program, "--txid is required (see --help)")
+    });
+    let txid = txid_value.trim();
     if !valid_txid(txid) {
         usage_error(&program, "txid must be exactly 64 hexadecimal characters");
     }

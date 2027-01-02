@@ -15,9 +15,9 @@ for ((i = 1; i <= COUNT; i++)); do
   "$CLI_DIR/generate-mnemonic" -s 128 \
     | jq -r .bip39_mnemonic \
     | tee $MNEMONIC_FILE \
-    | xargs -I {} "$CLI_DIR/m-44h-0h-0h-0-i" -n 3 "{}" \
+    | xargs -I {} "$CLI_DIR/m-44h-0h-0h-0-i" -n 3 --mnemonic "{}" \
     | jq -r '.addresses[].address' > $ADDRESSES_FILE \
-    && "$CLI_DIR/blockstream-balance-loop" $ADDRESSES_FILE \
+    && "$CLI_DIR/blockstream-balance-loop" --input "$ADDRESSES_FILE" \
           | tee /dev/tty \
           | grep -q -v "Balance: 0 satoshis" \
           && break

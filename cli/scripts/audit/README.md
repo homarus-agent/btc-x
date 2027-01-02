@@ -105,7 +105,7 @@ summary counters. See the `jq` filter in the script for the exact schema.
   `--api` with your own Esplora instance if that matters. The script warns when
   the API host is not local.
 - **`ps` exposure.** The existing `all-address-types` binary accepts the
-  mnemonic only as an argument, so it is briefly visible to other local users
+  mnemonic only via `--mnemonic`, so it is briefly visible to other local users
   through `/proc` while derivation runs. Run the audit on a single-user host.
 - **No UTXO detail.** The report says whether an address holds funds and how
   many outputs are unspent; it does not list txids. Balance data comes from the

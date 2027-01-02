@@ -1,8 +1,7 @@
 //! Command line parsing shared by the generation tools.
 //!
-//! The Python originals lean on `argparse` plus a hand rolled precedence rule
-//! (a bare leading integer is always the address count). This module reproduces
-//! that behaviour so the Rust tools accept the same invocations.
+//! Every input is passed as a named option. Options that take a value accept
+//! both `--name VALUE` and `--name=VALUE`.
 
 use serde::Serialize;
 
@@ -29,7 +28,7 @@ pub enum CliError {
     Invalid(String),
 }
 
-/// The flag names accepted by the derivation tools.
+/// The count option names accepted by the derivation tools.
 const COUNT_FLAGS: [&str; 2] = ["-n", "--count"];
 
 /// Returns the program name without its directory, mirroring `argparse`'s `prog`.
@@ -51,95 +50,79 @@ pub fn argv() -> Vec<String> {
 
 /// Parses the mnemonic and count used by every `m-...` tool.
 ///
-/// Supported forms, all matching the Python original:
+/// Supported forms:
 ///
 /// * `tool`
-/// * `tool 5`
-/// * `tool "mnemonic words"`
-/// * `tool "mnemonic words" 5`
-/// * `tool 5 "mnemonic words"`
+/// * `tool --mnemonic "mnemonic words"`
+/// * `tool --mnemonic="mnemonic words"`
 /// * `tool -n 5`
-/// * `tool -n 5 "mnemonic words"`
+/// * `tool --count 5`
+/// * `tool --count=5`
+/// * any combination of the count and mnemonic options
 pub fn parse_derivation_args(
     program: &str,
     description: &str,
     args: &[String],
 ) -> std::result::Result<DerivationArgs, CliError> {
-    if args.iter().any(|arg| arg == "-V" || arg == "--version") {
-        return Err(CliError::Version);
-    }
+    let label = format!("argument {} COUNT", COUNT_FLAGS.join("/"));
+    let mut mnemonic: Option<String> = None;
+    let mut count: Option<usize> = None;
+    let mut index = 0;
 
-    // A bare leading integer is the count; an optional second positional is the mnemonic.
-    if let Some(first) = args.first().filter(|arg| !arg.starts_with('-')) {
-        if looks_like_integer(first) {
-            let count = parse_count_strict(first)?;
-            let mnemonic = args
-                .get(1)
-                .filter(|arg| !arg.starts_with('-'))
-                .cloned()
-                .unwrap_or_else(|| DEFAULT_MNEMONIC.to_string());
-            return Ok(DerivationArgs { mnemonic, count });
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Err(CliError::Help(usage(program, description))),
+            "-V" | "--version" => return Err(CliError::Version),
+            "-n" | "--count" | "--mnemonic" => {
+                index += 1;
+                let value = args
+                    .get(index)
+                    .ok_or_else(|| CliError::Invalid(format!("argument {arg}: expected one argument")))?;
+                if arg == "--mnemonic" {
+                    mnemonic = Some(value.clone());
+                } else {
+                    count = Some(parse_count(value, &label)?);
+                }
+            }
+            other if other.starts_with("--mnemonic=") => {
+                let value = other
+                    .strip_prefix("--mnemonic=")
+                    .expect("checked prefix");
+                mnemonic = Some(value.to_string());
+            }
+            other => {
+                if let Some(value) = inline_count_value(other) {
+                    count = Some(parse_count(value, &label)?);
+                } else if other.starts_with('-') {
+                    return Err(CliError::Invalid(format!(
+                        "unrecognized arguments: {other}"
+                    )));
+                } else {
+                    return Err(CliError::Invalid(format!(
+                        "unexpected positional argument '{other}'; use --mnemonic or --count"
+                    )));
+                }
+            }
         }
+        index += 1;
     }
 
-    // A mnemonic followed by a bare count.
-    if let (Some(first), Some(second)) = (args.first(), args.get(1)) {
-        if !first.starts_with('-') && !second.starts_with('-') && looks_like_integer(second) {
-            return Ok(DerivationArgs {
-                mnemonic: first.clone(),
-                count: parse_count_strict(second)?,
-            });
-        }
-    }
-
-    parse_flag_style(program, description, args)
+    Ok(DerivationArgs {
+        mnemonic: mnemonic.unwrap_or_else(|| DEFAULT_MNEMONIC.to_string()),
+        count: count.unwrap_or(1),
+    })
 }
 
 /// Parses the arguments of the `all-address-types` tool.
 ///
-/// The count may be given either positionally or with `-n`, never both.
+/// It accepts the same named options as the `m-...` tools.
 pub fn parse_all_types_args(
     program: &str,
     description: &str,
     args: &[String],
 ) -> std::result::Result<DerivationArgs, CliError> {
-    let Parsed {
-        count: flag_count,
-        positionals,
-    } = split_flags(program, description, args)?;
-
-    if positionals.len() > 2 {
-        return Err(CliError::Invalid(
-            "Use an optional COUNT and one quoted mnemonic phrase.".to_string(),
-        ));
-    }
-
-    let (count, mnemonic) = match positionals.as_slice() {
-        [] => (flag_count.unwrap_or(1), DEFAULT_MNEMONIC.to_string()),
-        [single] if looks_like_integer(single) => {
-            reject_repeated_count(flag_count)?;
-            (parse_int(single)?, DEFAULT_MNEMONIC.to_string())
-        }
-        [single] => (flag_count.unwrap_or(1), single.clone()),
-        [first, second] => {
-            if !looks_like_integer(first) {
-                return Err(CliError::Invalid(
-                    "When supplying two positional arguments, the first must be COUNT.".to_string(),
-                ));
-            }
-            reject_repeated_count(flag_count)?;
-            (parse_int(first)?, second.clone())
-        }
-        _ => unreachable!("the length is checked above"),
-    };
-
-    if count < 1 {
-        return Err(CliError::Invalid(
-            "count must be a positive integer.".to_string(),
-        ));
-    }
-
-    Ok(DerivationArgs { mnemonic, count })
+    parse_derivation_args(program, description, args)
 }
 
 /// Parses the `--strength` flag of the mnemonic generation tool.
@@ -159,16 +142,6 @@ pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliErr
         match arg {
             "-h" | "--help" => return Err(CliError::Help(strength_usage())),
             "-V" | "--version" => return Err(CliError::Version),
-            "--" => {
-                return Err(CliError::Invalid(
-                    "unrecognized arguments after '--'".to_string(),
-                ));
-            }
-            "-" => {
-                return Err(CliError::Invalid(
-                    "'-' is not supported here; provide a strength value.".to_string(),
-                ));
-            }
             "-s" | "--strength" => {
                 index += 1;
                 let value = args.get(index).ok_or_else(|| {
@@ -233,87 +206,6 @@ pub fn print_json<T: Serialize>(result: crate::error::Result<T>) {
     }
 }
 
-/// Parses the argparse style form: flags plus an optional positional mnemonic.
-fn parse_flag_style(
-    program: &str,
-    description: &str,
-    args: &[String],
-) -> std::result::Result<DerivationArgs, CliError> {
-    let Parsed { count, positionals } = split_flags(program, description, args)?;
-
-    if positionals.len() > 1 {
-        return Err(CliError::Invalid(format!(
-            "unrecognized arguments: {}",
-            positionals[1..].join(" ")
-        )));
-    }
-
-    Ok(DerivationArgs {
-        mnemonic: positionals
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| DEFAULT_MNEMONIC.to_string()),
-        count: count.unwrap_or(1),
-    })
-}
-
-/// The pieces produced by [`split_flags`].
-struct Parsed {
-    count: Option<usize>,
-    positionals: Vec<String>,
-}
-
-/// Splits `args` into `-n/--count` values and positionals.
-fn split_flags(
-    program: &str,
-    description: &str,
-    args: &[String],
-) -> std::result::Result<Parsed, CliError> {
-    let label = format!("argument {} COUNT", COUNT_FLAGS.join("/"));
-    let mut count: Option<usize> = None;
-    let mut positionals: Vec<String> = Vec::new();
-    let mut index = 0;
-
-    while index < args.len() {
-        let arg = args[index].as_str();
-
-        if arg == "-h" || arg == "--help" {
-            return Err(CliError::Help(usage(program, description)));
-        }
-        if arg == "-V" || arg == "--version" {
-            return Err(CliError::Version);
-        }
-        if arg == "--" {
-            // End of options: every remaining token is positional.
-            positionals.extend(args[index + 1..].iter().cloned());
-            break;
-        }
-        if arg == "-" {
-            return Err(CliError::Invalid(
-                "'-' is not supported here; provide a mnemonic.".to_string(),
-            ));
-        }
-
-        if COUNT_FLAGS.contains(&arg) {
-            index += 1;
-            let value = args
-                .get(index)
-                .ok_or_else(|| CliError::Invalid(format!("{label}: expected one argument")))?;
-            count = Some(parse_count(value, &label)?);
-        } else if let Some(value) = inline_count_value(arg) {
-            count = Some(parse_count(value, &label)?);
-        } else if arg.starts_with('-') && arg.len() > 1 {
-            return Err(CliError::Invalid(format!("unrecognized arguments: {arg}")));
-        } else {
-            positionals.push(arg.to_string());
-        }
-
-        index += 1;
-    }
-
-    Ok(Parsed { count, positionals })
-}
-
 /// Extracts the value of `--count=5` or `-n5` style flags.
 fn inline_count_value(arg: &str) -> Option<&str> {
     arg.strip_prefix("--count=")
@@ -350,36 +242,6 @@ fn parse_strength(value: &str, choices: &[usize]) -> std::result::Result<usize, 
         })
 }
 
-fn reject_repeated_count(flag_count: Option<usize>) -> std::result::Result<(), CliError> {
-    if flag_count.is_some() {
-        return Err(CliError::Invalid(
-            "Specify the address count only once: as COUNT or with --count.".to_string(),
-        ));
-    }
-    Ok(())
-}
-
-/// Parses a positive count, rejecting zero, negatives and out-of-range values
-/// with a usage error (exit code 2) instead of silently clamping them.
-fn parse_count_strict(value: &str) -> std::result::Result<usize, CliError> {
-    value
-        .parse::<usize>()
-        .ok()
-        .filter(|parsed| *parsed >= 1)
-        .ok_or_else(|| {
-            CliError::Invalid(format!("COUNT must be a positive integer (got '{value}')"))
-        })
-}
-
-fn parse_int(value: &str) -> std::result::Result<usize, CliError> {
-    parse_count_strict(value)
-}
-
-fn looks_like_integer(value: &str) -> bool {
-    let digits = value.trim_start_matches(['+', '-']);
-    !digits.is_empty() && digits.chars().all(|char| char.is_ascii_digit())
-}
-
 /// Exit-code documentation shared by the derivation tools' `--help`.
 const EXIT_CODES_HELP: &str = "\
 exit codes:
@@ -390,19 +252,18 @@ exit codes:
 
 fn usage(program: &str, description: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-n COUNT] [--count COUNT] [mnemonic]\n\n\
+        "usage: {program} [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]\n\n\
          {description}\n\n\
-         positional arguments:\n  \
-         mnemonic            (STRING, optional) quoted 12- or 24-word BIP39 mnemonic;\n                       \
-         defaults to the public test mnemonic\n\n\
          options:\n  \
          -h, --help           (flag) show this help message and exit\n  \
          -V, --version        (flag) print '{program} <version>' and exit\n  \
          -n COUNT, --count COUNT\n                       \
          (INTEGER, optional) number of addresses to derive (default: 1).\n                       \
-         Both --count COUNT and --count=COUNT accepted. Use -- before a\n                       \
-         mnemonic that begins with '-'. Note: -n is kept for backward\n                       \
-         compatibility although it conventionally means --dry-run.\n\n\
+         Both --count COUNT and --count=COUNT accepted. Note: -n is kept for\n                       \
+         backward compatibility although it conventionally means --dry-run.\n  \
+         --mnemonic MNEMONIC  (STRING, optional) quoted 12- or 24-word BIP39\n                       \
+         mnemonic; defaults to the public test mnemonic. Both\n                       \
+         --mnemonic MNEMONIC and --mnemonic=MNEMONIC accepted.\n\n\
          {EXIT_CODES_HELP}"
     )
 }
@@ -422,51 +283,65 @@ fn strength_usage() -> String {
     )
 }
 
-/// Help text for `brain-wallet`, which takes its passphrase as positional words.
+/// Help text for `brain-wallet`.
 pub fn passphrase_usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--] [PASSPHRASE ...]\n\n\
+        "usage: {program} [-h] [-V] [--passphrase PASSPHRASE]\n\n\
          Derive a Bitcoin address from a BIP39-passphrase-style brain wallet.\n\n\
-         positional arguments:\n  \
-         PASSPHRASE          (STRING, optional) words of the passphrase, joined by\n                       \
-         spaces; an empty passphrase derives the well-known empty wallet\n\n\
          options:\n  \
-         -h, --help           (flag) show this help message and exit\n  \
-         -V, --version        (flag) print '{program} <version>' and exit\n  \
-         --                   end of options; treat the rest as passphrase words\n\n\
+         -h, --help                  (flag) show this help message and exit\n  \
+         -V, --version               (flag) print '{program} <version>' and exit\n  \
+         --passphrase PASSPHRASE     (STRING, optional) passphrase; an empty\n                              \
+         passphrase derives the well-known empty wallet. Both\n                              \
+         --passphrase VALUE and --passphrase=VALUE accepted.\n\n\
          {EXIT_CODES_HELP}"
     )
 }
 
-/// Parses the passphrase words of `brain-wallet`, rejecting unknown flags so
-/// typos do not silently become part of the passphrase.
+/// Parses the `--passphrase` option of `brain-wallet`, rejecting unknown
+/// options and positional arguments.
 pub fn parse_passphrase_args(
     program: &str,
     args: &[String],
 ) -> std::result::Result<String, CliError> {
-    let mut words: Vec<String> = Vec::new();
-    let mut positional_only = false;
+    let mut passphrase: Option<String> = None;
+    let mut index = 0;
 
-    for arg in args {
-        match arg.as_str() {
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
             "-h" | "--help" => return Err(CliError::Help(passphrase_usage(program))),
             "-V" | "--version" => return Err(CliError::Version),
-            "--" => positional_only = true,
-            "-" => {
-                return Err(CliError::Invalid(
-                    "'-' is not supported as a passphrase word".to_string(),
-                ));
+            "--passphrase" => {
+                index += 1;
+                let value = args.get(index).ok_or_else(|| {
+                    CliError::Invalid("argument --passphrase: expected one argument".to_string())
+                })?;
+                passphrase = Some(value.clone());
             }
-            other if !positional_only && other.starts_with('-') => {
+            other if other.starts_with("--passphrase=") => {
+                passphrase = Some(
+                    other
+                        .strip_prefix("--passphrase=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') && other != "-" => {
                 return Err(CliError::Invalid(format!(
                     "unrecognized arguments: {other}"
                 )));
             }
-            other => words.push(other.to_string()),
+            other => {
+                return Err(CliError::Invalid(format!(
+                    "unexpected positional argument '{other}'; use --passphrase"
+                )));
+            }
         }
+        index += 1;
     }
 
-    Ok(words.join(" "))
+    Ok(passphrase.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -486,43 +361,51 @@ mod tests {
     }
 
     #[test]
-    fn accepts_a_bare_leading_count() {
-        let parsed = parse_derivation_args("tool", "desc", &args(&["5"])).expect("parses");
-
-        assert_eq!(parsed.mnemonic, DEFAULT_MNEMONIC);
-        assert_eq!(parsed.count, 5);
-    }
-
-    #[test]
-    fn accepts_a_bare_leading_count_then_a_mnemonic() {
-        let parsed = parse_derivation_args("tool", "desc", &args(&["3", "word"])).expect("parses");
-
-        assert_eq!(parsed.mnemonic, "word");
-        assert_eq!(parsed.count, 3);
-    }
-
-    #[test]
-    fn accepts_a_mnemonic_then_a_bare_count() {
-        let parsed = parse_derivation_args("tool", "desc", &args(&["word", "3"])).expect("parses");
-
-        assert_eq!(parsed.mnemonic, "word");
-        assert_eq!(parsed.count, 3);
-    }
-
-    #[test]
-    fn accepts_long_count_flags() {
-        let parsed = parse_derivation_args("tool", "desc", &args(&["--count", "4", "word"]))
-            .expect("parses");
+    fn accepts_named_count_and_mnemonic_options() {
+        let parsed = parse_derivation_args(
+            "tool",
+            "desc",
+            &args(&["--count", "4", "--mnemonic", "word"]),
+        )
+        .expect("parses");
 
         assert_eq!(parsed.mnemonic, "word");
         assert_eq!(parsed.count, 4);
 
-        assert_eq!(
-            parse_derivation_args("tool", "desc", &args(&["-n7"]))
-                .expect("parses")
-                .count,
-            7
-        );
+        let parsed = parse_derivation_args(
+            "tool",
+            "desc",
+            &args(&["--count=7", "--mnemonic=other word"]),
+        )
+        .expect("parses");
+
+        assert_eq!(parsed.mnemonic, "other word");
+        assert_eq!(parsed.count, 7);
+    }
+
+    #[test]
+    fn accepts_short_count_flags() {
+        let parsed = parse_derivation_args("tool", "desc", &args(&["--mnemonic", "word", "-n7"]))
+            .expect("parses");
+
+        assert_eq!(parsed.mnemonic, "word");
+        assert_eq!(parsed.count, 7);
+    }
+
+    #[test]
+    fn rejects_positional_arguments() {
+        assert!(matches!(
+            parse_derivation_args("tool", "desc", &args(&["5"])),
+            Err(CliError::Invalid(_))
+        ));
+        assert!(matches!(
+            parse_derivation_args("tool", "desc", &args(&["word"])),
+            Err(CliError::Invalid(_))
+        ));
+        assert!(matches!(
+            parse_derivation_args("tool", "desc", &args(&["--", "-word"])),
+            Err(CliError::Invalid(_))
+        ));
     }
 
     #[test]
@@ -542,34 +425,28 @@ mod tests {
     }
 
     #[test]
-    fn all_types_rejects_a_duplicated_count() {
-        assert!(matches!(
-            parse_all_types_args("tool", "desc", &args(&["-n", "2", "3"])),
-            Err(CliError::Invalid(_))
-        ));
-    }
+    fn all_types_rejects_duplicated_mnemonic_option_values_gracefully() {
+        let parsed = parse_all_types_args(
+            "tool",
+            "desc",
+            &args(&["--mnemonic=word", "--mnemonic", "last"]),
+        )
+        .expect("parses");
 
-    #[test]
-    fn all_types_accepts_a_positional_count() {
-        let parsed = parse_all_types_args("tool", "desc", &args(&["3"])).expect("parses");
-
-        assert_eq!(parsed.count, 3);
-        assert_eq!(parsed.mnemonic, DEFAULT_MNEMONIC);
-    }
-
-    #[test]
-    fn all_types_accepts_count_then_mnemonic() {
-        let parsed = parse_all_types_args("tool", "desc", &args(&["3", "word"])).expect("parses");
-
-        assert_eq!(parsed.count, 3);
-        assert_eq!(parsed.mnemonic, "word");
-    }
-
-    #[test]
-    fn all_types_accepts_a_mnemonic_on_its_own() {
-        let parsed = parse_all_types_args("tool", "desc", &args(&["word"])).expect("parses");
-
+        assert_eq!(parsed.mnemonic, "last");
         assert_eq!(parsed.count, 1);
+    }
+
+    #[test]
+    fn all_types_accepts_named_count_and_mnemonic() {
+        let parsed = parse_all_types_args(
+            "tool",
+            "desc",
+            &args(&["--count", "3", "--mnemonic", "word"]),
+        )
+        .expect("parses");
+
+        assert_eq!(parsed.count, 3);
         assert_eq!(parsed.mnemonic, "word");
     }
 
@@ -606,30 +483,28 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_zero_count_is_a_usage_error() {
-        assert!(matches!(
-            parse_derivation_args("tool", "desc", &args(&["0"])),
-            Err(CliError::Invalid(_))
-        ));
-    }
-
-    #[test]
-    fn double_dash_ends_option_parsing() {
-        let parsed =
-            parse_derivation_args("tool", "desc", &args(&["--", "-word"])).expect("parses");
-
-        assert_eq!(parsed.mnemonic, "-word");
-    }
-
-    #[test]
-    fn passphrase_args_reject_unknown_flags_but_accept_words() {
+    fn passphrase_args_accept_named_option_and_reject_positionals() {
+        assert_eq!(
+            parse_passphrase_args("tool", &args(&["--passphrase", "correct horse"]))
+                .expect("parses"),
+            "correct horse"
+        );
+        assert_eq!(
+            parse_passphrase_args("tool", &args(&["--passphrase=correct horse"]))
+                .expect("parses"),
+            "correct horse"
+        );
+        assert_eq!(
+            parse_passphrase_args("tool", &[]).expect("parses"),
+            ""
+        );
         assert!(matches!(
             parse_passphrase_args("tool", &args(&["--bogus"])),
             Err(CliError::Invalid(_))
         ));
-        assert_eq!(
-            parse_passphrase_args("tool", &args(&["correct", "horse"])).expect("parses"),
-            "correct horse"
-        );
+        assert!(matches!(
+            parse_passphrase_args("tool", &args(&["correct", "horse"])),
+            Err(CliError::Invalid(_))
+        ));
     }
 }

@@ -7,14 +7,14 @@ each generated signature.
 ## Synopsis
 
 ```bash
-./dist/sign-tx [-h] [-V] [--json | --no-json] [JSON | -]
-./dist/sign-tx --check-address <ADDRESS> [--json]
+./dist/sign-tx [-h] [-V] [--json | --no-json] [--request JSON | -]
+./dist/sign-tx --check-address ADDRESS [--json]
 ```
 
 ## Request JSON
 
-Pass request JSON as the first positional argument, or omit it / use `-` to
-read from stdin:
+Pass request JSON with `--request`, or omit it / use `--request -` to read from
+stdin:
 
 ```json
 {
@@ -38,11 +38,13 @@ read from stdin:
 
 ## Options
 
+- `--request JSON | -` — request JSON; `-` means stdin. `--request=JSON` is
+  also accepted.
 - `--json`, `--no-json` — enable or suppress the JSON report
-- `--check-address <ADDRESS>` — describe an address without signing
+- `--check-address ADDRESS` — describe an address without signing.
+  `--check-address=ADDRESS` is also accepted.
 - `-h`, `--help` — show help and exit
 - `-V`, `--version` — print version and exit
-- `--` — end of options
 
 ## Output
 
@@ -58,7 +60,7 @@ With `--json`, prints a JSON report with:
 - `outputs` — each with `index`, `address`, `value_satoshis`
 - `signed_transaction_hex`
 
-With `--check-address <ADDRESS> [--json]`, prints address details:
+With `--check-address ADDRESS [--json]`, prints address details:
 `network`, `address`, `script_type`, `script_pubkey`, `dust_satoshis`,
 `supported_for_sweep`.
 
@@ -75,7 +77,7 @@ With `--check-address <ADDRESS> [--json]`, prints address details:
 ./dist/sign-tx < request.json
 
 # Print the JSON report instead
-./dist/sign-tx --json request.json
+./dist/sign-tx --json --request request.json
 
 # Inspect an address without signing
 ./dist/sign-tx --check-address bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4 --json

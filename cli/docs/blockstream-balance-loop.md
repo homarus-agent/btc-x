@@ -6,14 +6,15 @@ their balances, and stops at the first address with a non-zero balance.
 ## Synopsis
 
 ```bash
-./dist/blockstream-balance-loop [-h] [-V] [--] [FILE]
+./dist/blockstream-balance-loop [-h] [-V] [--input FILE]
 ```
 
-## Arguments
+## Options
 
-- `FILE` — optional input file containing one address per line. Omit it or use
-  `-` to read from stdin.
-- `--` — end of options.
+- `--input FILE` — optional input file containing one address per line. Omit it
+  or use `-` to read from stdin. `--input=FILE` is also accepted.
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Output
 
@@ -34,7 +35,7 @@ Errors and diagnostics go to stderr.
 ## Examples
 
 ```bash
-./dist/blockstream-balance-loop addresses.txt
+./dist/blockstream-balance-loop --input addresses.txt
 echo 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S | ./dist/blockstream-balance-loop
-./dist/blockstream-balance-loop - <<< 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S
+./dist/blockstream-balance-loop --input - <<< 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S
 ```

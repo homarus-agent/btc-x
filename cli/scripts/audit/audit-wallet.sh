@@ -173,7 +173,7 @@ read_mnemonic() {
 derive_addresses() {
     local mnemonic="$1" output="$2" derivation_json
 
-    if ! derivation_json="$("$BIN" -n "$COUNT" "$mnemonic" 2>"$output.derive.err")"; then
+    if ! derivation_json="$("$BIN" --count "$COUNT" --mnemonic "$mnemonic" 2>"$output.derive.err")"; then
         printf 'error: address derivation failed\n' >&2
         sed 's/^/  /' "$output.derive.err" >&2 || true
         exit 2

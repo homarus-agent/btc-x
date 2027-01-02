@@ -5,19 +5,17 @@ Generates Bitcoin Core pre-BIP44 HD legacy P2PKH addresses.
 ## Synopsis
 
 ```bash
-./dist/m-0h-0h-0h [-h] [-V] [-n COUNT] [--count COUNT] [mnemonic]
+./dist/m-0h-0h-0h [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]
 ```
 
 ## Arguments
 
-- `mnemonic` — optional quoted 12- or 24-word BIP39 mnemonic. Defaults to the
-  public test mnemonic
+- `--mnemonic MNEMONIC` — optional quoted 12- or 24-word BIP39 mnemonic.
+  Defaults to the public test mnemonic
   `abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about`.
+  `--mnemonic=MNEMONIC` is also accepted.
 - `-n COUNT`, `--count COUNT` — number of addresses to derive (default: `1`).
   `--count=N` is also accepted.
-- Bare positional forms are also supported: `m-0h-0h-0h 5`, `m-0h-0h-0h "mnemonic" 5`,
-  and `m-0h-0h-0h 5 "mnemonic"`.
-- `--` ends option parsing.
 
 The BIP39 passphrase is always empty.
 
@@ -57,11 +55,10 @@ Prints JSON to stdout with fields:
 ./dist/m-0h-0h-0h -n 3
 
 # Three addresses from your mnemonic
-./dist/m-0h-0h-0h -n 3 "word1 word2 ... word12"
+./dist/m-0h-0h-0h -n 3 --mnemonic "word1 word2 ... word12"
 
-# Bare-count / bare-mnemonic forms
-./dist/m-0h-0h-0h 3
-./dist/m-0h-0h-0h "word1 word2 ... word12" 3
+# Equals form for either option
+./dist/m-0h-0h-0h --count=3 --mnemonic="word1 word2 ... word12"
 
 # Extract the addresses
 ./dist/m-0h-0h-0h -n 3 | jq -r '.addresses[].address'

@@ -87,18 +87,17 @@ fn to_string_pretty<T: Serialize>(value: &T) -> Result<String, String> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] [--] [BLOCKS]\n\n\
+        "usage: {program} [-h] [-V] [-v] [--blocks BLOCKS]\n\n\
          Fetch Bitcoin fee estimates (sat/vbyte) from the Blockstream Esplora API.\n\
-         With BLOCKS, only that confirmation target is printed as a single number;\n\
+         With --blocks, only that confirmation target is printed as a single number;\n\
          otherwise all targets are printed as a JSON object. Human-readable detail\n\
          goes to stderr with --verbose.\n\n\
-         positional arguments:\n  \
-         BLOCKS        (INTEGER, optional) confirmation target, e.g. 1, 3, 6, 12, 25\n\n\
          options:\n  \
-         -h, --help    (flag) show this help message and exit\n  \
-         -V, --version (flag) print '{program} <version>' and exit\n  \
-         -v, --verbose (flag) print a human-readable summary to stderr\n  \
-         --            end of options\n\n\
+         -h, --help      (flag) show this help message and exit\n  \
+         -V, --version   (flag) print '{program} <version>' and exit\n  \
+         -v, --verbose   (flag) print a human-readable summary to stderr\n  \
+         --blocks BLOCKS (INTEGER, optional) confirmation target, e.g. 1, 3, 6, 12, 25.\n                        \
+         Both --blocks N and --blocks=N accepted.\n\n\
          environment:\n  \
          BTCX_API_URL      comma-separated Esplora API roots (default: Blockstream)\n  \
          BTCX_HTTP_TIMEOUT HTTP timeout in seconds (default: 30)\n\n\
@@ -125,42 +124,53 @@ fn main() {
     let program = program_name(&args, "estimate-fee");
 
     let mut verbose = false;
-    let mut after_terminator = false;
-    let mut positionals: Vec<String> = Vec::new();
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
-                }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "-v" | "--verbose" => {
-                    verbose = true;
-                    continue;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+    let mut blocks_option: Option<String> = None;
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+    let mut index = 0;
+
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return;
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "-v" | "--verbose" => verbose = true,
+            "--blocks" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --blocks: expected one argument")
+                });
+                blocks_option = Some(value.clone());
+            }
+            other if other.starts_with("--blocks=") => {
+                blocks_option = Some(
+                    other
+                        .strip_prefix("--blocks=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') => {
+                usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    &program,
+                    &format!("unexpected positional argument '{other}'; use --blocks"),
+                );
             }
         }
-        positionals.push(arg.clone());
+        index += 1;
     }
 
-    if positionals.len() > 1 {
-        usage_error(&program, "at most one BLOCKS target may be given");
-    }
-    let target_blocks: Option<u32> = positionals.first().map(|value| {
+    let target_blocks: Option<u32> = blocks_option.map(|value| {
         value.parse().unwrap_or_else(|_| {
-            usage_error(&program, &format!("invalid BLOCKS target: '{value}'"));
+            usage_error(&program, &format!("invalid BLOCKS target: '{value}'"))
         })
     });
 

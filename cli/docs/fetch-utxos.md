@@ -6,13 +6,15 @@ address from the Blockstream Esplora API.
 ## Synopsis
 
 ```bash
-./dist/fetch-utxos [-h] [-V] [--] <address>
+./dist/fetch-utxos [-h] [-V] --address ADDRESS
 ```
 
-## Arguments
+## Options
 
-- `address` — required mainnet Bitcoin address.
-- `--` — end of options.
+- `--address ADDRESS` — required mainnet Bitcoin address. `--address=ADDRESS`
+  is also accepted.
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Environment
 
@@ -56,6 +58,6 @@ Writes one JSON document to stdout:
 ## Examples
 
 ```bash
-./dist/fetch-utxos 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S
-./dist/fetch-utxos 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S | jq '.utxos[].value_satoshis'
+./dist/fetch-utxos --address 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S
+./dist/fetch-utxos --address 12cbQLTFMXRnSzktFkuoG3eHoMeFtpTu3S | jq '.utxos[].value_satoshis'
 ```

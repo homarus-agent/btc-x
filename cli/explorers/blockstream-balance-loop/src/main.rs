@@ -29,16 +29,15 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--] [FILE]\n\n\
+        "usage: {program} [-h] [-V] [--input FILE]\n\n\
          Read Bitcoin addresses (one per line) and check their balances with the\n\
          Blockstream Esplora API. Stops at the first address with a non-zero balance.\n\
          One balance line per address is written to stdout.\n\n\
-         positional arguments:\n  \
-         FILE          (STRING, optional) input file, or '-' for stdin (the default)\n\n\
          options:\n  \
-         -h, --help    (flag) show this help message and exit\n  \
-         -V, --version (flag) print '{program} <version>' and exit\n  \
-         --            end of options\n\n\
+         -h, --help      (flag) show this help message and exit\n  \
+         -V, --version   (flag) print '{program} <version>' and exit\n  \
+         --input FILE    (STRING, optional) input file, or '-' for stdin (the default).\n                  \
+         Both --input FILE and --input=FILE accepted.\n\n\
          exit codes:\n\
            0  success (input processed, possibly with a funded address found)\n\
            1  runtime failure (a lookup or input read failed)\n\
@@ -56,39 +55,51 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let program = program_name(&args, "blockstream-balance-loop");
 
-    let mut after_terminator = false;
-    let mut positionals: Vec<String> = Vec::new();
-    for arg in args.iter().skip(1) {
-        if !after_terminator {
-            match arg.as_str() {
-                "-h" | "--help" => {
-                    println!("{}", usage(&program));
-                    return;
-                }
-                "-V" | "--version" => {
-                    println!("{program} {}", env!("CARGO_PKG_VERSION"));
-                    return;
-                }
-                "--" => {
-                    after_terminator = true;
-                    continue;
-                }
-                other if other.starts_with('-') && other != "-" => {
-                    usage_error(&program, &format!("unrecognized arguments: {other}"));
-                }
-                _ => {}
+    let mut input_path: Option<String> = None;
+    let mut index = 0;
+    let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+
+    while index < rest.len() {
+        let arg = rest[index].as_str();
+        match arg {
+            "-h" | "--help" => {
+                println!("{}", usage(&program));
+                return;
+            }
+            "-V" | "--version" => {
+                println!("{program} {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--input" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --input: expected one argument")
+                });
+                input_path = Some(value.clone());
+            }
+            other if other.starts_with("--input=") => {
+                input_path = Some(
+                    other
+                        .strip_prefix("--input=")
+                        .expect("checked prefix")
+                        .to_string(),
+                );
+            }
+            other if other.starts_with('-') && other != "-" => {
+                usage_error(&program, &format!("unrecognized arguments: {other}"));
+            }
+            other => {
+                usage_error(
+                    &program,
+                    &format!("unexpected positional argument '{other}'; use --input"),
+                );
             }
         }
-        positionals.push(arg.clone());
+        index += 1;
     }
 
-    if positionals.len() > 1 {
-        usage_error(&program, "at most one input file may be given");
-    }
-
-    let input_source: Box<dyn BufRead> = match positionals.first() {
-        None => Box::new(BufReader::new(io::stdin())),
-        Some(path) if path == "-" => Box::new(BufReader::new(io::stdin())),
+    let input_source: Box<dyn BufRead> = match input_path.as_deref() {
+        None | Some("-") => Box::new(BufReader::new(io::stdin())),
         Some(path) => match File::open(path) {
             Ok(file) => Box::new(BufReader::new(file)),
             Err(error) => usage_error(&program, &format!("cannot open '{path}': {error}")),

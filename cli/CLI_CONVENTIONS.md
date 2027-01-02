@@ -7,12 +7,14 @@ When reviewing existing CLI code, check against this list and report violations.
 ## Command Structure
 
 ```
-program [global options] <subcommand> [subcommand options] [arguments]
+program [global options] <subcommand> [subcommand options] [parameters]
 ```
 
 - Global options go **before** the subcommand.
 - Subcommand options come after the subcommand.
-- Positional arguments come last, in the order documented in `--help`.
+- Pass every input as a named parameter (`--name VALUE` or `--name=VALUE`);
+  do not rely on positional arguments.
+- Boolean parameters use explicit flag pairs (`--flag` / `--no-flag`).
 
 ## Options
 
@@ -25,7 +27,7 @@ program [global options] <subcommand> [subcommand options] [arguments]
 - Use `=` syntax for values that contain spaces or start with a dash.
 - Treat `-` and `--` specially:
   - `-` usually means stdin/stdout
-  - `--` ends option parsing
+  - `--` ends option parsing; anything following it is rejected because inputs use named parameters
 
 ### Standard Option Meanings (do not redefine)
 
@@ -74,17 +76,17 @@ program [global options] <subcommand> [subcommand options] [arguments]
 
 ## Arguments & Parameters
 
-- For commands with many optional parameters, support both classic flags **and** named/keyword-style parameters (`key=value`) so callers can skip optionals cleanly.
+- Pass every input as a named parameter (`--name VALUE` or `--name=VALUE`) so callers can skip optionals cleanly and never depend on argument order.
 - Accept JSON strings for complex or nested values (single-quoted on the shell is fine).
 - Prefer a dedicated subcommand that reads from a file or stdin when the data is large or deeply nested.
-- Booleans: `true` / `false`. Use `null` or `""` to mean “skip this parameter”.
+- Booleans use flag pairs (`--flag` / `--no-flag`). Use `null` or `""` to mean “skip this parameter”.
 - Validate types and ranges; fail fast with a clear message and exit code `2`.
 
 ## Behavior
 
 - Every command and subcommand supports `--help` with:
   - Usage line
-  - Per-parameter documentation (name, position, type, required/optional)
+  - Per-parameter documentation (name, type, required/optional)
   - Exit codes
 - If stdin is not a TTY, do **not** prompt. Read piped input or fail cleanly.
 - Respect conventional environment variables (`NO_COLOR`, `XDG_CONFIG_HOME`, `FORCE_COLOR`, etc.) where relevant.
@@ -94,7 +96,7 @@ program [global options] <subcommand> [subcommand options] [arguments]
 ## Design Notes
 
 - Prefer long options as the primary interface; short options are optional sugar.
-- Keep the distinction between options and positional arguments sharp.
+- Keep the distinction between flags and value-taking named parameters sharp.
 - When a tool is primarily meant for scripts, optimize for predictability and piping over interactive convenience.
 - Document every non-zero exit code.
 

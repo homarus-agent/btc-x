@@ -5,16 +5,17 @@ Broadcasts a signed transaction hex to the Blockstream Esplora API.
 ## Synopsis
 
 ```bash
-./dist/broadcast-tx [-h] [-V] [-v] [-n] [--] <signed_transaction_hex>
+./dist/broadcast-tx [-h] [-V] [-v] [-n] --transaction-hex HEX
 ```
 
-## Arguments
+## Options
 
-- `signed_transaction_hex` — required hex-encoded signed transaction, or `-`
-  to read it from stdin.
+- `--transaction-hex HEX` — required hex-encoded signed transaction, or `-`
+  to read it from stdin. `--transaction-hex=HEX` is also accepted.
 - `-v`, `--verbose` — print a success confirmation to stderr.
 - `-n`, `--dry-run` — validate the transaction hex without broadcasting.
-- `--` — end of options.
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Environment
 
@@ -35,8 +36,8 @@ Progress, warnings and errors go to stderr.
 ## Examples
 
 ```bash
-./dist/broadcast-tx 0200000001...
-./dist/broadcast-tx - < signed-tx.hex
-./dist/broadcast-tx --dry-run 0200000001...
-BTCX_API_URL=http://127.0.0.1:3000 ./dist/broadcast-tx 0200000001...
+./dist/broadcast-tx --transaction-hex 0200000001...
+./dist/broadcast-tx --transaction-hex - < signed-tx.hex
+./dist/broadcast-tx --dry-run --transaction-hex 0200000001...
+BTCX_API_URL=http://127.0.0.1:3000 ./dist/broadcast-tx --transaction-hex 0200000001...
 ```

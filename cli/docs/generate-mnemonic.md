@@ -40,5 +40,5 @@ Prints JSON to stdout with fields:
 # Derive BIP44 addresses from a generated mnemonic
 ./dist/generate-mnemonic \
   | jq -r .bip39_mnemonic \
-  | xargs -I {} ./dist/m-44h-0h-0h-0-i -n 10 {}
+  | xargs -I {} ./dist/m-44h-0h-0h-0-i -n 10 --mnemonic "{}"
 ```

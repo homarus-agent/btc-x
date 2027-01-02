@@ -9,14 +9,15 @@ Derives a legacy P2PKH brain wallet from a passphrase. The private key is
 ## Synopsis
 
 ```bash
-./dist/brain-wallet [-h] [-V] [--] [PASSPHRASE ...]
+./dist/brain-wallet [-h] [-V] [--passphrase PASSPHRASE]
 ```
 
-## Arguments
+## Options
 
-- `PASSPHRASE ...` — optional passphrase words, joined by spaces. An empty
-  passphrase derives a wallet for the empty string.
-- `--` — end of options; remaining words are treated as passphrase words.
+- `--passphrase PASSPHRASE` — optional passphrase. An empty passphrase derives
+  a wallet for the empty string. `--passphrase=VALUE` is also accepted.
+- `-h`, `--help` — show help and exit
+- `-V`, `--version` — print version and exit
 
 ## Output
 
@@ -38,7 +39,7 @@ Prints JSON to stdout with fields:
 ## Examples
 
 ```bash
-./dist/brain-wallet "correct horse battery staple"
-./dist/brain-wallet -- --words-starting-with-dash
+./dist/brain-wallet --passphrase "correct horse battery staple"
+./dist/brain-wallet --passphrase="--words-starting-with-dash"
 ./dist/brain-wallet | jq -r .address
 ```
