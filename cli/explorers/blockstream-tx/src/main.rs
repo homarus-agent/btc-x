@@ -27,7 +27,10 @@ struct TxOutput {
     script_pubkey_asm: String,
     #[serde(rename(deserialize = "scriptpubkey_type", serialize = "script_pubkey_type"))]
     script_pubkey_type: String,
-    #[serde(rename(deserialize = "scriptpubkey_address", serialize = "script_pubkey_address"))]
+    #[serde(rename(
+        deserialize = "scriptpubkey_address",
+        serialize = "script_pubkey_address"
+    ))]
     script_pubkey_address: Option<String>,
     #[serde(rename(deserialize = "value", serialize = "value_satoshis"))]
     value_satoshis: u64,
@@ -60,13 +63,66 @@ struct TxStatus {
     block_time: Option<u64>,
 }
 
+/// Supported Bitcoin networks and their default Esplora API roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Mainnet,
+    Testnet,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mainnet" | "main" | "bitcoin" | "btc" => Some(Self::Mainnet),
+            "testnet" | "testnet3" | "testnet4" | "test" => Some(Self::Testnet),
+            "signet" => Some(Self::Signet),
+            "regtest" | "reg" => Some(Self::Regtest),
+            _ => None,
+        }
+    }
+
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mainnet => "mainnet",
+            Self::Testnet => "testnet",
+            Self::Signet => "signet",
+            Self::Regtest => "regtest",
+        }
+    }
+
+    const fn default_api(self) -> &'static str {
+        match self {
+            Self::Mainnet => "https://blockstream.info/api",
+            Self::Testnet => "https://blockstream.info/testnet/api",
+            Self::Signet => "https://blockstream.info/signet/api",
+            Self::Regtest => "http://127.0.0.1:3000",
+        }
+    }
+}
+
+const NETWORK_CHOICES: &str = "mainnet, testnet, signet, regtest";
+
+/// Esplora API root, honouring `BTCX_API_URL` when set.
+fn api_root(network: Network) -> String {
+    let default = network.default_api().to_string();
+    let raw = std::env::var("BTCX_API_URL").unwrap_or(default);
+    raw.split(',')
+        .map(|root| root.trim().trim_end_matches('/').to_string())
+        .find(|root| !root.is_empty())
+        .unwrap_or_else(|| network.default_api().to_string())
+}
+
 /// Human readable description attached to every transaction report.
-const DESCRIPTION: &str = "Blockstream Esplora transaction (mainnet)";
+fn description(network: Network) -> String {
+    format!("Blockstream Esplora transaction ({})", network.as_str())
+}
 
 /// Adds the `description` marker without changing the rest of the transaction shape.
 #[derive(serde::Serialize)]
 struct TransactionReport<'a> {
-    description: &'static str,
+    description: String,
     #[serde(flatten)]
     transaction: &'a TransactionInfo,
 }
@@ -96,7 +152,7 @@ fn to_string_pretty<T: serde::Serialize>(value: &T) -> Result<String, String> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] --txid TXID\n\n\
+        "usage: {program} [-h] [-V] [-v] [--network NETWORK] --txid TXID\n\n\
          Look up a Bitcoin transaction by txid using the Blockstream Esplora API.\n\
          The JSON report is written to stdout; human-readable detail goes to stderr\n\
          only with --verbose.\n\n\
@@ -104,8 +160,13 @@ fn usage(program: &str) -> String {
          -h, --help    (flag) show this help message and exit\n  \
          -V, --version (flag) print '{program} <version>' and exit\n  \
          -v, --verbose (flag) print a human-readable summary to stderr\n  \
+         --network NETWORK (STRING, optional) one of mainnet, testnet, signet\n                \
+         or regtest (default: mainnet). Both --network NETWORK and\n                \
+         --network=NETWORK accepted.\n  \
          --txid TXID   (STRING, required) 64 hexadecimal characters. Both\n                \
          --txid TXID and --txid=TXID accepted.\n\n\
+         environment:\n  \
+         BTCX_API_URL  Esplora API root (default: network API)\n\n\
          exit codes:\n\
            0  success\n\
            1  runtime failure (network, HTTP or API error)\n\
@@ -183,6 +244,7 @@ fn main() {
 
     let mut verbose = false;
     let mut txid_option: Option<String> = None;
+    let mut network = Network::Mainnet;
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mut index = 0;
 
@@ -198,6 +260,31 @@ fn main() {
                 return;
             }
             "-v" | "--verbose" => verbose = true,
+            "--network" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --network: expected one argument")
+                });
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
             "--txid" => {
                 index += 1;
                 let value = rest.get(index).unwrap_or_else(|| {
@@ -226,15 +313,14 @@ fn main() {
         index += 1;
     }
 
-    let txid_value = txid_option.unwrap_or_else(|| {
-        usage_error(&program, "--txid is required (see --help)")
-    });
+    let txid_value =
+        txid_option.unwrap_or_else(|| usage_error(&program, "--txid is required (see --help)"));
     let txid = txid_value.trim();
     if !valid_txid(txid) {
         usage_error(&program, "txid must be exactly 64 hexadecimal characters");
     }
 
-    let url = format!("https://blockstream.info/api/tx/{txid}");
+    let url = format!("{}/tx/{txid}", api_root(network));
     let response = match get(&url) {
         Ok(response) => response,
         Err(error) => runtime_error(&format!("failed to fetch transaction data: {error}")),
@@ -255,7 +341,7 @@ fn main() {
     }
 
     let report = TransactionReport {
-        description: DESCRIPTION,
+        description: description(network),
         transaction: &tx_info,
     };
     match to_string_pretty(&report) {

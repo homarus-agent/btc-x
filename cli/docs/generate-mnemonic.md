@@ -6,12 +6,15 @@ Generates a BIP39 mnemonic, its BIP39 seed, and the BIP32 master private key.
 
 ```bash
 ./dist/generate-mnemonic [-h] [-V] [-s STRENGTH] [--strength STRENGTH]
+                             [--network NETWORK]
 ```
 
 ## Options
 
 - `-s STRENGTH`, `--strength STRENGTH` — mnemonic entropy in bits; one of
   `128`, `160`, `192`, `224`, `256` (default: `128`, giving 12 words)
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `-h`, `--help` — show help and exit
 - `-V`, `--version` — print version and exit
 
@@ -22,7 +25,7 @@ Prints JSON to stdout with fields:
 - `description` — mnemonic style description
 - `bip39_mnemonic` — generated words, space separated
 - `bip39_seed` — derived BIP39 seed in hex
-- `xprv` — BIP32 master extended private key (`xprv...`)
+- `xprv` — BIP32 master extended private key (`xprv...` on mainnet, `tprv...` on test networks)
 
 ## Exit codes
 

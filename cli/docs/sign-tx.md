@@ -7,8 +7,9 @@ each generated signature.
 ## Synopsis
 
 ```bash
-./dist/sign-tx [-h] [-V] [--json | --no-json] [--request JSON | -]
-./dist/sign-tx --check-address ADDRESS [--json]
+./dist/sign-tx [-h] [-V] [--network NETWORK] [--json | --no-json]
+               [--request JSON | -]
+./dist/sign-tx --check-address ADDRESS [--network NETWORK] [--json]
 ```
 
 ## Request JSON
@@ -37,6 +38,9 @@ stdin:
     ignored for P2PKH
 
 ## Options
+
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 
 - `--request JSON | -` — request JSON; `-` means stdin. `--request=JSON` is
   also accepted.

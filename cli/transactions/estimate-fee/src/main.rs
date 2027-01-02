@@ -5,12 +5,44 @@ use std::env;
 use std::process;
 use std::time::Duration;
 
-const DEFAULT_API: &str = "https://blockstream.info/api";
+/// Supported Bitcoin networks and their default Esplora API roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Mainnet,
+    Testnet,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mainnet" | "main" | "bitcoin" | "btc" => Some(Self::Mainnet),
+            "testnet" | "testnet3" | "testnet4" | "test" => Some(Self::Testnet),
+            "signet" => Some(Self::Signet),
+            "regtest" | "reg" => Some(Self::Regtest),
+            _ => None,
+        }
+    }
+
+    const fn default_api(self) -> &'static str {
+        match self {
+            Self::Mainnet => "https://blockstream.info/api",
+            Self::Testnet => "https://blockstream.info/testnet/api",
+            Self::Signet => "https://blockstream.info/signet/api",
+            Self::Regtest => "http://127.0.0.1:3000",
+        }
+    }
+}
+
+const NETWORK_CHOICES: &str = "mainnet, testnet, signet, regtest";
 
 /// Esplora API roots, in priority order. `BTCX_API_URL` may hold a
-/// comma-separated list; the next root is tried when one fails.
-fn api_roots() -> Vec<String> {
-    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| DEFAULT_API.to_string());
+/// comma-separated list; when unset the network default is used. The next root
+/// is tried when one fails.
+fn api_roots(network: Network) -> Vec<String> {
+    let default = network.default_api().to_string();
+    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| default.clone());
     let roots: Vec<String> = raw
         .split(',')
         .map(|root| root.trim().trim_end_matches('/').to_string())
@@ -18,7 +50,7 @@ fn api_roots() -> Vec<String> {
         .collect();
 
     if roots.is_empty() {
-        vec![DEFAULT_API.to_string()]
+        vec![default]
     } else {
         roots
     }
@@ -87,7 +119,7 @@ fn to_string_pretty<T: Serialize>(value: &T) -> Result<String, String> {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] [--blocks BLOCKS]\n\n\
+        "usage: {program} [-h] [-V] [-v] [--network NETWORK] [--blocks BLOCKS]\n\n\
          Fetch Bitcoin fee estimates (sat/vbyte) from the Blockstream Esplora API.\n\
          With --blocks, only that confirmation target is printed as a single number;\n\
          otherwise all targets are printed as a JSON object. Human-readable detail\n\
@@ -96,10 +128,13 @@ fn usage(program: &str) -> String {
          -h, --help      (flag) show this help message and exit\n  \
          -V, --version   (flag) print '{program} <version>' and exit\n  \
          -v, --verbose   (flag) print a human-readable summary to stderr\n  \
+         --network NETWORK (STRING, optional) one of mainnet, testnet, signet\n                        \
+         or regtest (default: mainnet). Both --network NETWORK and\n                        \
+         --network=NETWORK accepted.\n  \
          --blocks BLOCKS (INTEGER, optional) confirmation target, e.g. 1, 3, 6, 12, 25.\n                        \
          Both --blocks N and --blocks=N accepted.\n\n\
          environment:\n  \
-         BTCX_API_URL      comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_API_URL      comma-separated Esplora API roots (default: network API)\n  \
          BTCX_HTTP_TIMEOUT HTTP timeout in seconds (default: 30)\n\n\
          exit codes:\n\
            0  success\n\
@@ -125,6 +160,7 @@ fn main() {
 
     let mut verbose = false;
     let mut blocks_option: Option<String> = None;
+    let mut network = Network::Mainnet;
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mut index = 0;
 
@@ -140,6 +176,31 @@ fn main() {
                 return;
             }
             "-v" | "--verbose" => verbose = true,
+            "--network" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --network: expected one argument")
+                });
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
             "--blocks" => {
                 index += 1;
                 let value = rest.get(index).unwrap_or_else(|| {
@@ -169,9 +230,9 @@ fn main() {
     }
 
     let target_blocks: Option<u32> = blocks_option.map(|value| {
-        value.parse().unwrap_or_else(|_| {
-            usage_error(&program, &format!("invalid BLOCKS target: '{value}'"))
-        })
+        value
+            .parse()
+            .unwrap_or_else(|_| usage_error(&program, &format!("invalid BLOCKS target: '{value}'")))
     });
 
     let client = match Client::builder()
@@ -182,7 +243,7 @@ fn main() {
         Err(error) => runtime_error(&format!("failed to create HTTP client: {error}")),
     };
 
-    let estimates = match fetch_estimates(&client, &api_roots()) {
+    let estimates = match fetch_estimates(&client, &api_roots(network)) {
         Ok(estimates) => estimates,
         Err(error) => runtime_error(&format!("{error} - failed to fetch fee estimates")),
     };

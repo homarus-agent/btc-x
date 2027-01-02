@@ -8,8 +8,9 @@ use bitcoin::secp256k1::{Secp256k1, SecretKey};
 use bitcoin::PublicKey;
 use sha2::{Digest, Sha256};
 
-use crate::address::wif_uncompressed;
+use crate::address::{p2pkh_address_on, wif_uncompressed_on};
 use crate::error::{GenError, Result};
+use crate::network::Network;
 use crate::report::BrainWalletReport;
 
 /// Human readable description attached to every brain wallet report.
@@ -29,6 +30,15 @@ pub const WARNING: &str = "Brain wallet (WARNING: Highly insecure, for education
 /// Returns [`GenError::InvalidKey`] when the digest is not a valid secp256k1
 /// secret, which only happens for a vanishingly small fraction of passphrases.
 pub fn derive(passphrase: &str) -> Result<BrainWalletReport> {
+    derive_on(passphrase, Network::Mainnet)
+}
+
+/// Derives a brain wallet from `passphrase` for `network`.
+///
+/// # Errors
+/// Returns [`GenError::InvalidKey`] when the digest is not a valid secp256k1
+/// secret, which only happens for a vanishingly small fraction of passphrases.
+pub fn derive_on(passphrase: &str, network: Network) -> Result<BrainWalletReport> {
     let digest = Sha256::digest(passphrase.as_bytes());
     let secret = SecretKey::from_slice(&digest).map_err(|e| GenError::InvalidKey(e.to_string()))?;
 
@@ -39,10 +49,10 @@ pub fn derive(passphrase: &str) -> Result<BrainWalletReport> {
     Ok(BrainWalletReport {
         script_type: ADDRESS_TYPE,
         description: WARNING,
-        address: crate::address::p2pkh_address(&public)?.to_string(),
+        address: p2pkh_address_on(&public, network)?.to_string(),
         public_key: hex::encode(uncompressed),
         private_key: hex::encode(digest),
-        private_key_wif: wif_uncompressed(&secret)?,
+        private_key_wif: wif_uncompressed_on(&secret, network)?,
     })
 }
 

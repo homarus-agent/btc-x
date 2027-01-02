@@ -19,6 +19,7 @@ use crate::error::{GenError, Result};
 use crate::json;
 use crate::keys::{base58_check, render_path, ExtendedKey, KeyVersion, PathElement};
 use crate::mnemonic;
+use crate::network::Network;
 
 /// One supported descriptor purpose.
 #[derive(Debug, Clone, Copy)]
@@ -70,6 +71,8 @@ pub struct DescriptorOptions {
     pub purposes: Vec<u32>,
     /// Use testnet coin type and `tpub`/`tprv` versions.
     pub testnet: bool,
+    /// Bitcoin network used for coin type, keys and report metadata.
+    pub network: Network,
     /// Also emit private descriptors (off by default).
     pub private: bool,
     /// Optional key origin for account-level or WIF input, e.g.
@@ -90,6 +93,7 @@ impl Default for DescriptorOptions {
             account: 0,
             purposes: PURPOSES.iter().map(|spec| spec.purpose).collect(),
             testnet: false,
+            network: Network::Mainnet,
             private: false,
             origin: None,
             verbose: false,
@@ -145,7 +149,7 @@ pub struct DescriptorEntry {
 /// The document produced by `gen-descriptors`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DescriptorReport {
-    /// `mainnet` or `testnet`.
+    /// `mainnet`, `testnet`, `signet` or `regtest`.
     pub network: &'static str,
     /// True when no private descriptors are present.
     pub watch_only: bool,
@@ -189,10 +193,17 @@ pub fn parse_args(
             "--no-verbose" => options.verbose = false,
             "--private" => options.private = true,
             "--no-private" => options.private = false,
-            "--testnet" => options.testnet = true,
-            "--no-testnet" => options.testnet = false,
+            "--testnet" => {
+                options.testnet = true;
+                options.network = Network::Testnet;
+            }
+            "--no-testnet" => {
+                options.testnet = false;
+                options.network = Network::Mainnet;
+            }
             "--input" | "--key" | "--mnemonic" | "--outdir" | "--output" | "-o"
-            | "--passphrase" | "--account" | "--purpose" | "--script-type" | "--origin" => {
+            | "--passphrase" | "--account" | "--purpose" | "--script-type" | "--origin"
+            | "--network" => {
                 index += 1;
                 let value = args.get(index).ok_or_else(|| {
                     CliError::Invalid(format!("argument {arg}: expected one argument"))
@@ -269,7 +280,7 @@ pub fn parse_args(
 
 /// Extracts the value of `--flag=value` style arguments.
 fn inline_value(arg: &str) -> Option<(&str, &str)> {
-    const VALUE_FLAGS: [&str; 10] = [
+    const VALUE_FLAGS: [&str; 11] = [
         "--input",
         "--key",
         "--mnemonic",
@@ -280,6 +291,7 @@ fn inline_value(arg: &str) -> Option<(&str, &str)> {
         "--purpose",
         "--script-type",
         "--origin",
+        "--network",
     ];
 
     for flag in VALUE_FLAGS {
@@ -329,6 +341,16 @@ fn apply_value(
                 normalize_origin(value)
                     .map_err(|error| CliError::Invalid(format!("argument --origin: {error}")))?,
             );
+        }
+        "--network" => {
+            let network = Network::from_name(value).ok_or_else(|| {
+                CliError::Invalid(format!(
+                    "argument --network: invalid choice: '{value}' (choose from {})",
+                    Network::CHOICES
+                ))
+            })?;
+            options.network = network;
+            options.testnet = network == Network::Testnet;
         }
         _ => unreachable!("only value flags are dispatched here"),
     }
@@ -420,7 +442,8 @@ fn usage(program: &str) -> String {
          {space}[--mnemonic MNEMONIC] [--outdir DIR | -o DIR | --output DIR]\n\
          {space}[--passphrase PASSPHRASE] [--account ACCOUNT]\n\
          {space}[--purpose PURPOSE] [--script-type SCRIPT_TYPE]\n\
-         {space}[--testnet | --no-testnet] [--private | --no-private]\n\
+         {space}[--network NETWORK] [--testnet | --no-testnet]\n\
+         {space}[--private | --no-private]\n\
          {space}[--origin ORIGIN] [--verbose | --no-verbose]\n\n\
          Generate public read-only (and optionally private) output descriptors.\n\
          JSON is printed to stdout unless --outdir is given; diagnostics go to stderr.\n\n\
@@ -448,8 +471,11 @@ fn usage(program: &str) -> String {
          (default: all). Repeatable; mutually exclusive with --purpose.\n  \
          --origin ORIGIN       (STRING, optional) key origin for account-level or\n                        \
          WIF input, e.g. '73c5da0a/84\\'/0\\'/0\\''\n  \
+         --network NETWORK     (STRING, optional) one of mainnet, testnet, signet\n                        \
+         or regtest (default: mainnet). Both --network NETWORK and\n                        \
+         --network=NETWORK accepted.\n  \
          --testnet, --no-testnet\n                        \
-         (flag pair, optional) use testnet coin type and tpub/tprv keys\n  \
+         (flag pair, optional) shorthand for --network testnet / mainnet\n  \
          --private, --no-private\n                        \
          (flag pair, optional) also emit private descriptors (default: public only)\n\n\
          exit codes:\n\
@@ -468,7 +494,7 @@ fn usage(program: &str) -> String {
 pub fn generate(options: &DescriptorOptions) -> Result<DescriptorReport> {
     let specs = selected_purposes(&options.purposes)?;
     let mut entries = Vec::new();
-    let mut effective_testnet = options.testnet;
+    let mut effective_network = effective_network(options);
 
     if let Some(mnemonic_phrase) = &options.mnemonic {
         if options.origin.is_some() {
@@ -477,20 +503,20 @@ pub fn generate(options: &DescriptorOptions) -> Result<DescriptorReport> {
             ));
         }
         let seed = mnemonic::seed(mnemonic_phrase, &options.passphrase)?;
-        let master = ExtendedKey::master(&seed)?;
+        let master = ExtendedKey::master_on(&seed, effective_network)?;
         let fingerprint = hex::encode(master.fingerprint());
         derive_master_entries(
             &master,
             &fingerprint,
             options,
-            effective_testnet,
+            effective_network,
             &specs,
             None,
             None,
             &mut entries,
         )?;
     } else if let Some(key) = &options.key {
-        effective_testnet = run_inline_key(key, options, &specs, &mut entries)?;
+        effective_network = run_inline_key(key, options, &specs, &mut entries)?;
     } else if let Some(path) = &options.input {
         if options.origin.is_some() {
             return Err(GenError::Usage(
@@ -505,13 +531,13 @@ pub fn generate(options: &DescriptorOptions) -> Result<DescriptorReport> {
             ));
         }
         let seed = mnemonic::seed(mnemonic::DEFAULT_MNEMONIC, &options.passphrase)?;
-        let master = ExtendedKey::master(&seed)?;
+        let master = ExtendedKey::master_on(&seed, effective_network)?;
         let fingerprint = hex::encode(master.fingerprint());
         derive_master_entries(
             &master,
             &fingerprint,
             options,
-            effective_testnet,
+            effective_network,
             &specs,
             None,
             None,
@@ -520,14 +546,29 @@ pub fn generate(options: &DescriptorOptions) -> Result<DescriptorReport> {
     }
 
     Ok(DescriptorReport {
-        network: if effective_testnet {
-            "testnet"
-        } else {
-            "mainnet"
-        },
+        network: effective_network.as_str(),
         watch_only: !options.private,
         wallets: entries,
     })
+}
+
+/// Resolves the network from the dedicated option and the legacy `--testnet`
+/// flag.
+fn effective_network(options: &DescriptorOptions) -> Network {
+    if options.testnet {
+        Network::Testnet
+    } else {
+        options.network
+    }
+}
+
+/// Lets a testnet-prefixed key imply testnet when no network was requested.
+fn merge_key_network(requested: Network, key_is_testnet: bool) -> Network {
+    if key_is_testnet && requested == Network::Mainnet {
+        Network::Testnet
+    } else {
+        requested
+    }
 }
 
 /// Generates descriptors and writes them to `--outdir`, or prints JSON to
@@ -613,13 +654,14 @@ fn run_seed_file(
 
         seed_counter += 1;
         let seed = parsed.to_seed(&options.passphrase);
-        let master = ExtendedKey::master(&seed)?;
+        let network = effective_network(options);
+        let master = ExtendedKey::master_on(&seed, network)?;
         let fingerprint = hex::encode(master.fingerprint());
         derive_master_entries(
             &master,
             &fingerprint,
             options,
-            options.testnet,
+            network,
             specs,
             Some(line_number),
             Some(seed_counter),
@@ -640,18 +682,14 @@ fn derive_master_entries(
     master: &ExtendedKey,
     fingerprint: &str,
     options: &DescriptorOptions,
-    testnet: bool,
+    network: Network,
     specs: &[PurposeSpec],
     seed_line: Option<usize>,
     seed_index: Option<usize>,
     entries: &mut Vec<DescriptorEntry>,
 ) -> Result<()> {
-    let coin_type = u32::from(testnet);
-    let key_version = if testnet {
-        KeyVersion::Tpub
-    } else {
-        KeyVersion::Xpub
-    };
+    let coin_type = network.coin_type();
+    let key_version = network.key_version(KeyVersion::Xpub);
 
     for spec in specs {
         let path = [
@@ -688,7 +726,9 @@ fn run_inline_key(
     options: &DescriptorOptions,
     specs: &[PurposeSpec],
     entries: &mut Vec<DescriptorEntry>,
-) -> Result<bool> {
+) -> Result<Network> {
+    let requested = effective_network(options);
+
     match detect_inline_key(key)? {
         InlineKey::Mnemonic(phrase) => {
             if options.origin.is_some() {
@@ -698,19 +738,19 @@ fn run_inline_key(
                 ));
             }
             let seed = mnemonic::seed(&phrase, &options.passphrase)?;
-            let master = ExtendedKey::master(&seed)?;
+            let master = ExtendedKey::master_on(&seed, requested)?;
             let fingerprint = hex::encode(master.fingerprint());
             derive_master_entries(
                 &master,
                 &fingerprint,
                 options,
-                options.testnet,
+                requested,
                 specs,
                 None,
                 None,
                 entries,
             )?;
-            Ok(options.testnet)
+            Ok(requested)
         }
         InlineKey::MasterPrivate { master, testnet } => {
             if options.origin.is_some() {
@@ -719,26 +759,26 @@ fn run_inline_key(
                         .to_string(),
                 ));
             }
-            let effective_testnet = options.testnet || testnet;
+            let effective = merge_key_network(requested, testnet);
             let fingerprint = hex::encode(master.fingerprint());
             derive_master_entries(
                 &master,
                 &fingerprint,
                 options,
-                effective_testnet,
+                effective,
                 specs,
                 None,
                 None,
                 entries,
             )?;
-            Ok(effective_testnet)
+            Ok(effective)
         }
         InlineKey::Account {
             xpub,
             xprv,
             testnet,
         } => {
-            let effective_testnet = options.testnet || testnet;
+            let effective = merge_key_network(requested, testnet);
             if options.private && xprv.is_none() {
                 return Err(GenError::Usage(
                     "cannot generate private descriptors from an extended public key".to_string(),
@@ -759,7 +799,7 @@ fn run_inline_key(
                     None,
                 )?);
             }
-            Ok(effective_testnet)
+            Ok(effective)
         }
         InlineKey::Wif { key } => {
             if !key.compressed {
@@ -807,7 +847,7 @@ fn run_inline_key(
                     private_descriptors,
                 });
             }
-            Ok(!key.network.is_mainnet() || options.testnet)
+            Ok(merge_key_network(requested, !key.network.is_mainnet()))
         }
     }
 }

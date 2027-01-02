@@ -15,7 +15,8 @@ It never signs or broadcasts anything.
 | Option | Default | Description |
 |---|---|---|
 | `-n`, `--count N` | `5` | addresses per derivation template (capped at 500) |
-| `--api URL` | `https://blockstream.info/api` | Esplora API root |
+| `--network NET` | `mainnet` | `mainnet`, `testnet`, `signet` or `regtest` |
+| `--api URL` | network default | Esplora API root (regtest defaults to `http://127.0.0.1:3000`) |
 | `--timeout SECS` | `15` | per-request timeout |
 | `--delay MS` | `100` | pause between requests |
 | `--mnemonic-file F` | — | read the mnemonic from `F` instead of stdin |

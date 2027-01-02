@@ -5,6 +5,48 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::process;
 
+/// Supported Bitcoin networks and their default Esplora API roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Mainnet,
+    Testnet,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mainnet" | "main" | "bitcoin" | "btc" => Some(Self::Mainnet),
+            "testnet" | "testnet3" | "testnet4" | "test" => Some(Self::Testnet),
+            "signet" => Some(Self::Signet),
+            "regtest" | "reg" => Some(Self::Regtest),
+            _ => None,
+        }
+    }
+
+    const fn default_api(self) -> &'static str {
+        match self {
+            Self::Mainnet => "https://blockstream.info/api",
+            Self::Testnet => "https://blockstream.info/testnet/api",
+            Self::Signet => "https://blockstream.info/signet/api",
+            Self::Regtest => "http://127.0.0.1:3000",
+        }
+    }
+}
+
+const NETWORK_CHOICES: &str = "mainnet, testnet, signet, regtest";
+
+/// Esplora API root, honouring `BTCX_API_URL` when set.
+fn api_root(network: Network) -> String {
+    let default = network.default_api().to_string();
+    let raw = env::var("BTCX_API_URL").unwrap_or(default);
+    raw.split(',')
+        .map(|root| root.trim().trim_end_matches('/').to_string())
+        .find(|root| !root.is_empty())
+        .unwrap_or_else(|| network.default_api().to_string())
+}
+
 #[derive(Deserialize)]
 struct AddressInfo {
     chain_stats: ChainStats,
@@ -29,15 +71,20 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--input FILE]\n\n\
+        "usage: {program} [-h] [-V] [--network NETWORK] [--input FILE]\n\n\
          Read Bitcoin addresses (one per line) and check their balances with the\n\
          Blockstream Esplora API. Stops at the first address with a non-zero balance.\n\
          One balance line per address is written to stdout.\n\n\
          options:\n  \
          -h, --help      (flag) show this help message and exit\n  \
          -V, --version   (flag) print '{program} <version>' and exit\n  \
+         --network NETWORK (STRING, optional) one of mainnet, testnet, signet\n                  \
+         or regtest (default: mainnet). Both --network NETWORK and\n                  \
+         --network=NETWORK accepted.\n  \
          --input FILE    (STRING, optional) input file, or '-' for stdin (the default).\n                  \
          Both --input FILE and --input=FILE accepted.\n\n\
+         environment:\n  \
+         BTCX_API_URL    Esplora API root (default: network API)\n\n\
          exit codes:\n\
            0  success (input processed, possibly with a funded address found)\n\
            1  runtime failure (a lookup or input read failed)\n\
@@ -56,6 +103,7 @@ fn main() {
     let program = program_name(&args, "blockstream-balance-loop");
 
     let mut input_path: Option<String> = None;
+    let mut network = Network::Mainnet;
     let mut index = 0;
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
 
@@ -69,6 +117,31 @@ fn main() {
             "-V" | "--version" => {
                 println!("{program} {}", env!("CARGO_PKG_VERSION"));
                 return;
+            }
+            "--network" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --network: expected one argument")
+                });
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
             }
             "--input" => {
                 index += 1;
@@ -106,6 +179,7 @@ fn main() {
         },
     };
 
+    let root = api_root(network);
     let mut had_failure = false;
     for line in input_source.lines() {
         let line = match line {
@@ -121,7 +195,7 @@ fn main() {
             continue;
         }
 
-        let url = format!("https://blockstream.info/api/address/{address}");
+        let url = format!("{root}/address/{address}");
         match get(&url) {
             Ok(response) => match response.json::<AddressInfo>() {
                 Ok(info) => {

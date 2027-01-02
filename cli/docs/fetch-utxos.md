@@ -1,24 +1,25 @@
 # fetch-utxos
 
-Fetches the unspent transaction output (UTXO) set for one mainnet Bitcoin
-address from the Blockstream Esplora API.
+Fetches the unspent transaction output (UTXO) set for one Bitcoin address from the Blockstream Esplora API.
 
 ## Synopsis
 
 ```bash
-./dist/fetch-utxos [-h] [-V] --address ADDRESS
+./dist/fetch-utxos [-h] [-V] [--network NETWORK] --address ADDRESS
 ```
 
 ## Options
 
-- `--address ADDRESS` — required mainnet Bitcoin address. `--address=ADDRESS`
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
+- `--address ADDRESS` — required Bitcoin address for the selected network. `--address=ADDRESS`
   is also accepted.
 - `-h`, `--help` — show help and exit
 - `-V`, `--version` — print version and exit
 
 ## Environment
 
-- `BTCX_API_URL` — comma-separated Esplora API roots (default: Blockstream)
+- `BTCX_API_URL` — comma-separated Esplora API roots (default: the selected network's API)
 - `BTCX_HTTP_TIMEOUT` — HTTP timeout in seconds (default: `30`)
 - `BTCX_HTTP_RETRIES` — retry attempts per endpoint (default: `3`)
 - `BTCX_HTTP_BACKOFF_MS` — initial backoff in milliseconds (default: `500`)

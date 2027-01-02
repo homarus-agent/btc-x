@@ -4,6 +4,7 @@ use bip39::{Language, Mnemonic};
 
 use crate::error::{GenError, Result};
 use crate::keys::{ExtendedKey, KeyVersion};
+use crate::network::Network;
 use crate::report::GeneratedMnemonicReport;
 
 /// The well known public test mnemonic used when the caller supplies none.
@@ -69,15 +70,27 @@ pub fn generate(strength_bits: usize) -> Result<Mnemonic> {
 /// Returns an error when `strength_bits` is invalid, randomness fails, or the
 /// resulting seed cannot become a BIP32 master key.
 pub fn generate_report(strength_bits: usize) -> Result<GeneratedMnemonicReport> {
+    generate_report_on(strength_bits, Network::Mainnet)
+}
+
+/// Generates a mnemonic and its seed and BIP32 root key for `network`.
+///
+/// # Errors
+/// Returns an error when `strength_bits` is invalid, randomness fails, or the
+/// resulting seed cannot become a BIP32 master key.
+pub fn generate_report_on(
+    strength_bits: usize,
+    network: Network,
+) -> Result<GeneratedMnemonicReport> {
     let mnemonic = generate(strength_bits)?;
     let seed = mnemonic.to_seed("");
-    let master = ExtendedKey::master(&seed)?;
+    let master = ExtendedKey::master_on(&seed, network)?;
 
     Ok(GeneratedMnemonicReport {
         description: STYLE,
         bip39_mnemonic: mnemonic.to_string(),
         bip39_seed: hex::encode(seed),
-        xprv: master.to_extended_private(KeyVersion::Xpub),
+        xprv: master.to_extended_private(network.key_version(KeyVersion::Xpub)),
     })
 }
 

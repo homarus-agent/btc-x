@@ -7,13 +7,46 @@ use std::process;
 use std::thread::sleep;
 use std::time::Duration;
 
-const DEFAULT_API: &str = "https://blockstream.info/api";
 const MAX_RETRY_WAIT_MS: u64 = 30_000;
 
+/// Supported Bitcoin networks and their default Esplora API roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Mainnet,
+    Testnet,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mainnet" | "main" | "bitcoin" | "btc" => Some(Self::Mainnet),
+            "testnet" | "testnet3" | "testnet4" | "test" => Some(Self::Testnet),
+            "signet" => Some(Self::Signet),
+            "regtest" | "reg" => Some(Self::Regtest),
+            _ => None,
+        }
+    }
+
+    const fn default_api(self) -> &'static str {
+        match self {
+            Self::Mainnet => "https://blockstream.info/api",
+            Self::Testnet => "https://blockstream.info/testnet/api",
+            Self::Signet => "https://blockstream.info/signet/api",
+            Self::Regtest => "http://127.0.0.1:3000",
+        }
+    }
+}
+
+const NETWORK_CHOICES: &str = "mainnet, testnet, signet, regtest";
+
 /// Esplora API roots, in priority order. `BTCX_API_URL` may hold a
-/// comma-separated list; a failed broadcast is retried on the next root.
-fn api_roots() -> Vec<String> {
-    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| DEFAULT_API.to_string());
+/// comma-separated list; when unset the network default is used. A failed
+/// broadcast is retried on the next root.
+fn api_roots(network: Network) -> Vec<String> {
+    let default = network.default_api().to_string();
+    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| default.clone());
     let roots: Vec<String> = raw
         .split(',')
         .map(|root| root.trim().trim_end_matches('/').to_string())
@@ -21,7 +54,7 @@ fn api_roots() -> Vec<String> {
         .collect();
 
     if roots.is_empty() {
-        vec![DEFAULT_API.to_string()]
+        vec![default]
     } else {
         roots
     }
@@ -123,7 +156,7 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-v] [-n] --transaction-hex HEX\n\n\
+        "usage: {program} [-h] [-V] [-v] [-n] [--network NETWORK] --transaction-hex HEX\n\n\
          Broadcast a signed Bitcoin transaction to the Blockstream Esplora API.\n\
          Only the resulting txid is written to stdout; progress and warnings go\n\
          to stderr.\n\n\
@@ -132,11 +165,14 @@ fn usage(program: &str) -> String {
          -V, --version             (flag) print '{program} <version>' and exit\n  \
          -v, --verbose             (flag) print a success confirmation to stderr\n  \
          -n, --dry-run             (flag) validate the transaction but do not broadcast\n  \
+         --network NETWORK         (STRING, optional) one of mainnet, testnet, signet\n                                    \
+         or regtest (default: mainnet). Both --network NETWORK and\n                                    \
+         --network=NETWORK accepted.\n  \
          --transaction-hex HEX     (STRING, required) hex-encoded transaction, or\n                                    \
          '-' to read it from stdin. Both --transaction-hex HEX and\n                                    \
          --transaction-hex=HEX accepted.\n\n\
          environment:\n  \
-         BTCX_API_URL     comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_API_URL     comma-separated Esplora API roots (default: network API)\n  \
          BTCX_HTTP_TIMEOUT  HTTP timeout in seconds (default: 30)\n\n\
          exit codes:\n\
            0  success\n\
@@ -169,6 +205,7 @@ fn main() {
     let mut verbose = false;
     let mut dry_run = false;
     let mut hex_option: Option<String> = None;
+    let mut network = Network::Mainnet;
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mut index = 0;
 
@@ -185,10 +222,38 @@ fn main() {
             }
             "-v" | "--verbose" => verbose = true,
             "-n" | "--dry-run" => dry_run = true,
+            "--network" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --network: expected one argument")
+                });
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
             "--transaction-hex" => {
                 index += 1;
                 let value = rest.get(index).unwrap_or_else(|| {
-                    usage_error(&program, "argument --transaction-hex: expected one argument")
+                    usage_error(
+                        &program,
+                        "argument --transaction-hex: expected one argument",
+                    )
                 });
                 hex_option = Some(value.clone());
             }
@@ -206,18 +271,15 @@ fn main() {
             other => {
                 usage_error(
                     &program,
-                    &format!(
-                        "unexpected positional argument '{other}'; use --transaction-hex"
-                    ),
+                    &format!("unexpected positional argument '{other}'; use --transaction-hex"),
                 );
             }
         }
         index += 1;
     }
 
-    let hex_value = hex_option.unwrap_or_else(|| {
-        usage_error(&program, "--transaction-hex is required (see --help)")
-    });
+    let hex_value = hex_option
+        .unwrap_or_else(|| usage_error(&program, "--transaction-hex is required (see --help)"));
 
     let tx_hex = if hex_value == "-" {
         let mut buffer = String::new();
@@ -252,7 +314,7 @@ fn main() {
         Err(error) => runtime_error(&format!("failed to create HTTP client: {error}")),
     };
 
-    match broadcast(&client, &api_roots(), &tx_hex) {
+    match broadcast(&client, &api_roots(network), &tx_hex) {
         Ok(txid) => {
             if verbose {
                 eprintln!("Transaction broadcast successfully.");

@@ -133,7 +133,8 @@ fn usage(program: &str) -> String {
          {space}[--mnemonic MNEMONIC] [--outdir DIR | -o DIR | --output DIR]\n\
          {space}[--passphrase PASSPHRASE] [--account ACCOUNT]\n\
          {space}[--purpose PURPOSE] [--script-type SCRIPT_TYPE]\n\
-         {space}[--testnet | --no-testnet] [--private | --no-private]\n\
+         {space}[--network NETWORK] [--testnet | --no-testnet]\n\
+         {space}[--private | --no-private]\n\
          {space}[--origin ORIGIN] [--verbose | --no-verbose]\n\n\
          Generate Bitcoin Core importdescriptors JSON with h-style key origins.\n\
          JSON is printed to stdout unless --outdir is given; diagnostics go to stderr.\n\n\
@@ -161,8 +162,11 @@ fn usage(program: &str) -> String {
          (default: all). Repeatable; mutually exclusive with --purpose.\n  \
          --origin ORIGIN       (STRING, optional) key origin for account-level or\n                        \
          WIF input, e.g. '73c5da0a/84h/0h/0h'\n  \
+         --network NETWORK     (STRING, optional) one of mainnet, testnet, signet\n                        \
+         or regtest (default: mainnet). Both --network NETWORK and\n                        \
+         --network=NETWORK accepted.\n  \
          --testnet, --no-testnet\n                        \
-         (flag pair, optional) use testnet coin type and tpub/tprv keys\n  \
+         (flag pair, optional) shorthand for --network testnet / mainnet\n  \
          --private, --no-private\n                        \
          (flag pair, optional) emit private descriptors (default: public only)\n\n\
          exit codes:\n\

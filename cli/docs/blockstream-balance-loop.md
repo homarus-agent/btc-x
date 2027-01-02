@@ -6,11 +6,13 @@ their balances, and stops at the first address with a non-zero balance.
 ## Synopsis
 
 ```bash
-./dist/blockstream-balance-loop [-h] [-V] [--input FILE]
+./dist/blockstream-balance-loop [-h] [-V] [--network NETWORK] [--input FILE]
 ```
 
 ## Options
 
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `--input FILE` — optional input file containing one address per line. Omit it
   or use `-` to read from stdin. `--input=FILE` is also accepted.
 - `-h`, `--help` — show help and exit

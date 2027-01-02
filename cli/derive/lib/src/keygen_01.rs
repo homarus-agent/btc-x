@@ -16,8 +16,9 @@ use bitcoin::secp256k1::{Secp256k1, SecretKey};
 use bitcoin::PublicKey;
 use rand::rngs::OsRng;
 
-use crate::address::{p2pkh_address, wif_uncompressed};
+use crate::address::{p2pkh_address_on, wif_uncompressed_on};
 use crate::error::{GenError, Result};
+use crate::network::Network;
 use crate::report::V01KeyReport;
 
 /// Description attached to every v0.1 style key report.
@@ -26,24 +27,47 @@ pub const ADDRESS_TYPE: &str = "Bitcoin v0.1 (random key, uncompressed pubkey, L
 /// P2PKH address expected for private key `1`.
 pub const SELFTEST_ADDRESS: &str = "1EHNa6Q4Jz2uvNExL497mE43ikXhwF6kZm";
 
-/// Uncompressed WIF expected for private key `1`.
+/// Uncompressed WIF expected for private key `1` on mainnet.
 pub const SELFTEST_WIF: &str = "5HpHagT65TZzG1PH3CSu63k8DbpvD8s5ip4nEB3kEsreAnchuDf";
+
+/// Testnet P2PKH address expected for private key `1`.
+pub const SELFTEST_TESTNET_ADDRESS: &str = "mtoKs9V381UAhUia3d7Vb9GNak8Qvmcsme";
+
+/// Testnet uncompressed WIF expected for private key `1`.
+pub const SELFTEST_TESTNET_WIF: &str = "91avARGdfge8E4tZfYLoxeJ5sGBdNJQH4kvjJoQFacbgwmaKkrx";
 
 /// Generates a brand new random key and reports its v0.1 style encodings.
 ///
 /// # Errors
 /// Propagates any failure from [`build`].
 pub fn generate() -> Result<V01KeyReport> {
-    let secret = SecretKey::new(&mut OsRng);
-    build(&secret)
+    generate_on(Network::Mainnet)
 }
 
-/// Builds the report for an existing `secret`.
+/// Generates a brand new random key for `network`.
+///
+/// # Errors
+/// Propagates any failure from [`build_on`].
+pub fn generate_on(network: Network) -> Result<V01KeyReport> {
+    let secret = SecretKey::new(&mut OsRng);
+    build_on(&secret, network)
+}
+
+/// Builds the mainnet report for an existing `secret`.
 ///
 /// # Errors
 /// Returns [`GenError::Address`] or [`GenError::InvalidKey`] when the public key
 /// cannot be encoded.
 pub fn build(secret: &SecretKey) -> Result<V01KeyReport> {
+    build_on(secret, Network::Mainnet)
+}
+
+/// Builds the report for `secret` on `network`.
+///
+/// # Errors
+/// Returns [`GenError::Address`] or [`GenError::InvalidKey`] when the public key
+/// cannot be encoded.
+pub fn build_on(secret: &SecretKey, network: Network) -> Result<V01KeyReport> {
     let secp = Secp256k1::new();
     let public = PublicKey::new_uncompressed(secret.public_key(&secp));
     let uncompressed = public.inner.serialize_uncompressed();
@@ -52,10 +76,10 @@ pub fn build(secret: &SecretKey) -> Result<V01KeyReport> {
     Ok(V01KeyReport {
         script_type: ADDRESS_TYPE,
         private_key: hex::encode(secret.secret_bytes()),
-        private_key_wif_uncompressed: wif_uncompressed(secret)?,
+        private_key_wif_uncompressed: wif_uncompressed_on(secret, network)?,
         public_key_uncompressed: hex::encode(uncompressed),
         hash160: hex::encode(hash.as_byte_array()),
-        address: p2pkh_address(&public)?.to_string(),
+        address: p2pkh_address_on(&public, network)?.to_string(),
         openssl_der_private_key_hex: hex::encode(openssl_der_privkey(secret, &uncompressed)),
     })
 }
@@ -112,8 +136,34 @@ pub fn openssl_der_privkey(secret: &SecretKey, uncompressed_public: &[u8]) -> Ve
 /// # Errors
 /// Propagates any failure from [`parse_secret`] or [`build`].
 pub fn selftest_report() -> Result<V01KeyReport> {
+    selftest_report_on(Network::Mainnet)
+}
+
+/// Builds the report for the well known private key `1` test vector on `network`.
+///
+/// # Errors
+/// Propagates any failure from [`parse_secret`] or [`build_on`].
+pub fn selftest_report_on(network: Network) -> Result<V01KeyReport> {
     let secret = parse_secret("1")?;
-    build(&secret)
+    build_on(&secret, network)
+}
+
+/// Returns the expected selftest P2PKH address for `network`.
+pub const fn selftest_address(network: Network) -> &'static str {
+    if network.is_mainnet() {
+        SELFTEST_ADDRESS
+    } else {
+        SELFTEST_TESTNET_ADDRESS
+    }
+}
+
+/// Returns the expected selftest uncompressed WIF for `network`.
+pub const fn selftest_wif(network: Network) -> &'static str {
+    if network.is_mainnet() {
+        SELFTEST_WIF
+    } else {
+        SELFTEST_TESTNET_WIF
+    }
 }
 
 /// Checks the implementation against the well known private key `1` vector.
@@ -121,9 +171,18 @@ pub fn selftest_report() -> Result<V01KeyReport> {
 /// # Errors
 /// Propagates any failure from [`selftest_report`].
 pub fn selftest() -> Result<bool> {
-    let report = selftest_report()?;
+    selftest_on(Network::Mainnet)
+}
 
-    Ok(report.address == SELFTEST_ADDRESS && report.private_key_wif_uncompressed == SELFTEST_WIF)
+/// Checks the implementation for `network` against the private key `1` vector.
+///
+/// # Errors
+/// Propagates any failure from [`selftest_report_on`].
+pub fn selftest_on(network: Network) -> Result<bool> {
+    let report = selftest_report_on(network)?;
+
+    Ok(report.address == selftest_address(network)
+        && report.private_key_wif_uncompressed == selftest_wif(network))
 }
 
 fn out_of_range() -> GenError {

@@ -7,6 +7,7 @@ grouped by template, including uncompressed WIFs.
 
 ```bash
 ./dist/all-address-types [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]
+    [--network NETWORK]
 ```
 
 ## Arguments
@@ -17,6 +18,8 @@ grouped by template, including uncompressed WIFs.
   `--mnemonic=MNEMONIC` is also accepted.
 - `-n COUNT`, `--count COUNT` — number of addresses per indexed template
   (default: `1`). `--count=N` is also accepted.
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 
 The BIP39 passphrase is always empty.
 

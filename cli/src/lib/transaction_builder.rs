@@ -409,12 +409,16 @@ impl TransactionBuilder {
 fn parse_address(value: &str, network: Network) -> Result<Address> {
     use std::str::FromStr;
 
-    Address::from_str(value)
+    let mut address = Address::from_str(value)
         .map_err(|e| Error::InvalidAddress(format!("'{}': {}", value, e)))?
         .require_network(network)
         .map_err(|e| {
             Error::InvalidAddress(format!("'{}' is not valid for {}: {}", value, network, e))
-        })
+        })?;
+    // Parsed legacy and tb addresses carry the testnet family network; align it
+    // with the requested network (testnet, signet or regtest) for comparisons.
+    address.network = network;
+    Ok(address)
 }
 
 struct BnbSearch<'a> {

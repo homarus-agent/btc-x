@@ -244,10 +244,15 @@ fn plan_input(
     let private_key = PrivateKey::from_wif(&input.private_key_wif)
         .map_err(|e| format!("input {index}: invalid WIF: {e}"))?;
 
-    if private_key.network != network {
+    let expected_key_network = if network == Network::Bitcoin {
+        Network::Bitcoin
+    } else {
+        Network::Testnet
+    };
+    if private_key.network != expected_key_network {
         return Err(format!(
-            "input {index}: private key network mismatch ({:?})",
-            private_key.network
+            "input {index}: private key network mismatch ({:?}, expected {:?})",
+            private_key.network, expected_key_network
         ));
     }
 
@@ -434,15 +439,34 @@ fn taproot_prevouts(inputs: &[SignInput], network: Network) -> Result<Vec<TxOut>
 
 /// Parses an address and insists it belongs to `network`.
 fn parse_address(value: &str, network: Network, context: &str) -> Result<Address, String> {
-    let address =
+    let mut address =
         Address::from_str(value).map_err(|e| format!("{context}: invalid address: {e}"))?;
-    if address.network != network {
+    if !address_matches_network(&address, network) {
         return Err(format!(
             "{context}: address is for {:?}, expected {:?}",
             address.network, network
         ));
     }
+    // Address parsing only encodes the mainnet/testnet family for tb and the
+    // shared base58 prefixes, so normalise to the requested network.
+    address.network = network;
     Ok(address)
+}
+
+/// Checks whether a parsed address can be used on `network`.
+fn address_matches_network(address: &Address, network: Network) -> bool {
+    match network {
+        Network::Bitcoin => address.network == Network::Bitcoin,
+        Network::Testnet | Network::Signet => address.network == Network::Testnet,
+        Network::Regtest => match address.network {
+            Network::Regtest => true,
+            Network::Testnet => matches!(
+                address.address_type(),
+                Some(AddressType::P2pkh | AddressType::P2sh)
+            ),
+            _ => false,
+        },
+    }
 }
 
 /// Produces a low-S DER ECDSA signature with the SIGHASH_ALL byte appended.
@@ -537,10 +561,23 @@ fn program_name(args: &[String], fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+fn parse_network(value: &str) -> Result<Network, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "mainnet" | "main" | "bitcoin" | "btc" => Ok(Network::Bitcoin),
+        "testnet" | "testnet3" | "testnet4" | "test" => Ok(Network::Testnet),
+        "signet" => Ok(Network::Signet),
+        "regtest" | "reg" => Ok(Network::Regtest),
+        _ => Err(format!(
+            "argument --network: invalid choice: '{value}' (choose from mainnet, testnet, signet, regtest)"
+        )),
+    }
+}
+
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--json | --no-json] [--request JSON | -]\n\
-               {program} --check-address ADDRESS [--json]\n\n\
+        "usage: {program} [-h] [-V] [--network NETWORK] [--json | --no-json]\n\
+               [--request JSON | -]\n\
+               {program} --check-address ADDRESS [--network NETWORK] [--json]\n\n\
          Sign P2PKH, P2WPKH, P2SH-P2WPKH and P2TR inputs. The signed transaction\n\
          hex (or a JSON report with --json) is written to stdout; diagnostics\n\
          go to stderr.\n\n\
@@ -553,6 +590,9 @@ fn usage(program: &str) -> String {
          options:\n  \
          -h, --help              (flag) show this help message and exit\n  \
          -V, --version           (flag) print '{program} <version>' and exit\n  \
+         --network NETWORK       (STRING, optional) one of mainnet, testnet, signet\n                                 \
+         or regtest (default: mainnet). Both --network NETWORK and\n                                 \
+         --network=NETWORK accepted.\n  \
          --json, --no-json       (flag pair) select or suppress the JSON report\n  \
          --request JSON | -      (STRING, optional) request JSON; '-' or omission\n                                 \
          means stdin. Both --request JSON and --request=JSON accepted.\n  \
@@ -577,6 +617,7 @@ fn main() -> ExitCode {
     let program = program_name(&all_args, "sign-tx");
 
     let mut json = false;
+    let mut network = Network::Bitcoin;
     let mut check: Option<String> = None;
     let mut request_arg: Option<String> = None;
 
@@ -595,13 +636,29 @@ fn main() -> ExitCode {
             }
             "--json" => json = true,
             "--no-json" => json = false,
+            "--network" => {
+                index += 1;
+                let value = match rest.get(index) {
+                    Some(value) => value.clone(),
+                    None => return usage_error(&program, "--network requires a network name"),
+                };
+                network = match parse_network(&value) {
+                    Ok(network) => network,
+                    Err(error) => return usage_error(&program, &error),
+                };
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = match parse_network(value) {
+                    Ok(network) => network,
+                    Err(error) => return usage_error(&program, &error),
+                };
+            }
             "--request" => {
                 index += 1;
                 let value = match rest.get(index) {
                     Some(value) => value.clone(),
-                    None => {
-                        return usage_error(&program, "--request requires a JSON value")
-                    }
+                    None => return usage_error(&program, "--request requires a JSON value"),
                 };
                 request_arg = Some(value);
             }
@@ -617,9 +674,7 @@ fn main() -> ExitCode {
                 index += 1;
                 let value = match rest.get(index) {
                     Some(value) => value.clone(),
-                    None => {
-                        return usage_error(&program, "--check-address requires an address")
-                    }
+                    None => return usage_error(&program, "--check-address requires an address"),
                 };
                 check = Some(value);
             }
@@ -645,9 +700,6 @@ fn main() -> ExitCode {
         }
         index += 1;
     }
-
-    // Mainnet only, matching the rest of the toolkit.
-    let network = Network::Bitcoin;
 
     if let Some(address) = check {
         return match check_address(&address, network) {

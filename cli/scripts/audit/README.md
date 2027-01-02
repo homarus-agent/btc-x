@@ -92,8 +92,10 @@ summary counters. See the `jq` filter in the script for the exact schema.
 
 ## Limitations
 
-- **Mainnet only.** The derivation templates hardcode coin type `0'`
-  (BIP44/49/84/86), so testnet and signet wallets cannot be audited here.
+- **Network selection.** Use `--network mainnet|testnet|signet|regtest`
+  (default: `mainnet`). Non-mainnet runs derive the BIP44/49/84/86 coin type
+  `1'` paths and query the matching default Esplora endpoint unless `--api` is
+  supplied.
 - **Empty BIP39 passphrase.** `all-address-types` does not take a passphrase.
   Wallets created with one will show the wrong addresses, and their balances
   will not appear.

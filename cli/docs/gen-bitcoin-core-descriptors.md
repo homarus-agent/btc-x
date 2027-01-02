@@ -21,7 +21,7 @@ included when `--private` is passed and the input contains private material.
                                     [--outdir DIR | -o DIR | --output DIR]
                                     [--passphrase PASSPHRASE] [--account ACCOUNT]
                                     [--purpose PURPOSE] [--script-type SCRIPT_TYPE]
-                                    [--testnet | --no-testnet]
+                                    [--network NETWORK] [--testnet | --no-testnet]
                                     [--private | --no-private]
                                     [--origin ORIGIN] [--verbose | --no-verbose]
 ```
@@ -43,7 +43,10 @@ All options and validation rules are shared with `gen-descriptors`:
 - `--purpose PURPOSE` — comma-separated `44`, `49`, `84`, `86` (default: all)
 - `--script-type SCRIPT_TYPE` — `p2pkh`, `p2sh-p2wpkh`, `p2wpkh`, `p2tr`
 - `--origin ORIGIN` — key origin for account-level or WIF `--key` input
-- `--testnet`, `--no-testnet` — use testnet coin type and `tpub`/`tprv`
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
+- `--testnet`, `--no-testnet` — shorthand for `--network testnet` /
+  `--network mainnet`; uses testnet coin type and `tpub`/`tprv` keys off mainnet
 - `--private`, `--no-private` — emit private descriptors (default: public only)
 
 ## Output

@@ -5,10 +5,11 @@
 //! level extended keys from. Describing those differences as data keeps the
 //! binaries down to a handful of lines each.
 
-use crate::address::{wif_compressed, AddressScheme};
+use crate::address::{wif_compressed_on, AddressScheme};
 use crate::error::Result;
 use crate::keys::{render_path, ExtendedKey, KeyVersion, PathElement};
 use crate::mnemonic;
+use crate::network::Network;
 use crate::report::{AddressRecord, DerivationReport};
 
 /// Where the account level extended keys come from.
@@ -54,7 +55,8 @@ impl DerivationSpec {
         path
     }
 
-    /// Derives `count` addresses from `mnemonic` and assembles the JSON report.
+    /// Derives `count` mainnet addresses from `mnemonic` and assembles the
+    /// JSON report.
     ///
     /// # Errors
     /// Returns an error when the mnemonic is invalid or a BIP32 derivation step
@@ -65,9 +67,26 @@ impl DerivationSpec {
         passphrase: &str,
         count: usize,
     ) -> Result<DerivationReport> {
+        self.run_on(mnemonic_phrase, passphrase, count, Network::Mainnet)
+    }
+
+    /// Derives `count` addresses for `network` and assembles the JSON report.
+    ///
+    /// # Errors
+    /// Returns an error when the mnemonic is invalid or a BIP32 derivation step
+    /// fails.
+    pub fn run_on(
+        &self,
+        mnemonic_phrase: &str,
+        passphrase: &str,
+        count: usize,
+        network: Network,
+    ) -> Result<DerivationReport> {
         let seed = mnemonic::seed(mnemonic_phrase, passphrase)?;
-        let master = ExtendedKey::master(&seed)?;
-        let base = master.derive_path(self.base)?;
+        let master = ExtendedKey::master_on(&seed, network)?;
+        let base_path = path_for_network(self.base, network);
+        let address_path = self.address_path_for_network(network);
+        let base = master.derive_path(&base_path)?;
 
         let mut addresses = Vec::with_capacity(count);
         for index in 0..count as u32 {
@@ -76,20 +95,22 @@ impl DerivationSpec {
             } else {
                 base.clone()
             };
-            addresses.push(self.record(&node, Some(index))?);
+            addresses.push(self.record(&node, Some(index), &address_path, network)?);
         }
 
         // Paths for fixed templates carry no index, so render them without one.
         if !self.index {
             for (position, record) in addresses.iter_mut().enumerate() {
                 record.index = Some(position as u32);
-                record.derivation = render_path(self.base, None);
+                record.derivation = render_path(&base_path, None);
             }
         }
 
         let account_node = match self.account_source {
             AccountSource::Master => Some(master),
-            AccountSource::AtPath(path) => Some(master.derive_path(path)?),
+            AccountSource::AtPath(path) => {
+                Some(master.derive_path(&path_for_network(path, network))?)
+            }
             AccountSource::Base => Some(base),
             AccountSource::FirstAddress => addresses
                 .first()
@@ -103,34 +124,72 @@ impl DerivationSpec {
                 .transpose()?,
         };
 
+        let key_version = network.key_version(self.key_version);
+
         Ok(DerivationReport {
             bip39_mnemonic: mnemonic_phrase.trim().to_string(),
             bip39_passphrase: passphrase.to_string(),
             bip39_seed: hex::encode(seed),
-            script_type: self.address_type.to_string(),
+            script_type: address_type_for_network(self.address_type, network),
             xpub: account_node
                 .as_ref()
-                .map(|node| node.to_extended_public(self.key_version)),
+                .map(|node| node.to_extended_public(key_version)),
             xprv: account_node
                 .as_ref()
-                .map(|node| node.to_extended_private(self.key_version)),
+                .map(|node| node.to_extended_private(key_version)),
             addresses,
         })
     }
 
-    fn record(&self, node: &ExtendedKey, index: Option<u32>) -> Result<AddressRecord> {
+    fn record(
+        &self,
+        node: &ExtendedKey,
+        index: Option<u32>,
+        address_path: &[PathElement],
+        network: Network,
+    ) -> Result<AddressRecord> {
         let secret = node.secret_key()?;
         let public = node.public_key()?;
 
         Ok(AddressRecord {
             index,
-            derivation: render_path(&self.address_path(), index),
-            address: self.scheme.encode(&public)?.to_string(),
+            derivation: render_path(address_path, index),
+            address: self.scheme.encode_on(&public, network)?.to_string(),
             public_key: hex::encode(public.inner.serialize()),
             private_key: hex::encode(secret.secret_bytes()),
-            private_key_wif: wif_compressed(&secret)?,
+            private_key_wif: wif_compressed_on(&secret, network)?,
         })
     }
+
+    fn address_path_for_network(&self, network: Network) -> Vec<PathElement> {
+        path_for_network(&self.address_path(), network)
+    }
+}
+
+/// Replaces the BIP44 coin type (`0'`) with `1'` on non-mainnet networks.
+fn path_for_network(path: &[PathElement], network: Network) -> Vec<PathElement> {
+    let mut path = path.to_vec();
+    if !network.is_mainnet()
+        && path.len() >= 2
+        && matches!(path[0], PathElement::FixedHardened(44 | 49 | 84 | 86))
+        && path[1] == PathElement::FixedHardened(0)
+    {
+        path[1] = PathElement::FixedHardened(1);
+    }
+    path
+}
+
+/// Rewrites the coin type shown in the human readable script type.
+fn address_type_for_network(address_type: &str, network: Network) -> String {
+    if network.is_mainnet() {
+        return address_type.to_string();
+    }
+
+    let mut text = address_type.to_string();
+    for purpose in [44, 49, 84, 86] {
+        text = text.replace(&format!("m/{purpose}'/0'/"), &format!("m/{purpose}'/1'/"));
+    }
+    text
 }
 
 const PURPOSE_44: PathElement = PathElement::FixedHardened(44);
@@ -403,11 +462,7 @@ mod tests {
             .unwrap();
         assert_eq!(b84.addresses[0].derivation, "m/84'/0'/0'/1/0");
         assert!(b84.addresses[0].address.starts_with("bc1q"));
-        assert!(b84
-            .xpub
-            .as_deref()
-            .unwrap()
-            .starts_with("zpub"));
+        assert!(b84.xpub.as_deref().unwrap().starts_with("zpub"));
 
         // BIP86 change: m/86'/0'/0'/1/{i}
         let b86 = M_86H_0H_0H_1_I

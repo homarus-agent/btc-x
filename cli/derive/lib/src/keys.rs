@@ -11,6 +11,7 @@ use bitcoin::secp256k1::{Secp256k1, SecretKey};
 use bitcoin::PublicKey;
 
 use crate::error::{GenError, Result};
+use crate::network::Network;
 
 /// BIP32 derivation offset applied to an index to mark it as hardened.
 pub const HARDENED_OFFSET: u32 = 0x8000_0000;
@@ -61,7 +62,7 @@ impl KeyVersion {
     }
 }
 
-/// A BIP32 extended private key on the Bitcoin mainnet.
+/// A BIP32 extended private key node.
 #[derive(Debug, Clone)]
 pub struct ExtendedKey {
     inner: Xpriv,
@@ -74,7 +75,16 @@ impl ExtendedKey {
     /// Returns [`GenError::Derivation`] when the seed is not a valid BIP32 seed
     /// (16..=64 bytes is required by the specification).
     pub fn master(seed: &[u8]) -> Result<Self> {
-        let inner = Xpriv::new_master(bitcoin::Network::Bitcoin, seed)
+        Self::master_on(seed, Network::Mainnet)
+    }
+
+    /// Builds the BIP32 master key for `seed` on `network`.
+    ///
+    /// # Errors
+    /// Returns [`GenError::Derivation`] when the seed is not a valid BIP32 seed
+    /// (16..=64 bytes is required by the specification).
+    pub fn master_on(seed: &[u8], network: Network) -> Result<Self> {
+        let inner = Xpriv::new_master(network.bitcoin(), seed)
             .map_err(|e| GenError::Derivation(e.to_string()))?;
         Ok(Self { inner })
     }

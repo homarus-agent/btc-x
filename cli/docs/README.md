@@ -49,5 +49,5 @@ All tools follow [`../CLI_CONVENTIONS.md`](../CLI_CONVENTIONS.md).
 `btcx_gen` holds everything the derive binaries share: BIP39 parsing and seed
 derivation, BIP32 extended key derivation (including the SLIP-132
 `x`/`y`/`z`/`t`/`u`/`v` `pub`/`prv` key versions), the four address encoders,
-WIF encoding, Electrum/BTCPay wallet file generation, public/private output
+WIF encoding for mainnet, testnet, signet and regtest, Electrum/BTCPay wallet file generation, public/private output
 descriptor generation, the JSON report types and the CLI parsing.

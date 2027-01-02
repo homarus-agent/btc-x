@@ -9,11 +9,11 @@ use btcx_gen::{brain_wallet, cli};
 fn main() {
     let program = cli::program_name();
     let args = cli::argv();
-    let passphrase = cli::resolve(
+    let parsed = cli::resolve(
         &program,
         env!("CARGO_PKG_VERSION"),
-        cli::parse_passphrase_args(&program, &args),
+        cli::parse_brain_wallet_args(&program, &args),
     );
 
-    cli::print_json(brain_wallet::derive(&passphrase));
+    cli::print_json(brain_wallet::derive_on(&parsed.passphrase, parsed.network));
 }

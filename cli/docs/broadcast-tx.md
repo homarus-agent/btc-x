@@ -5,11 +5,13 @@ Broadcasts a signed transaction hex to the Blockstream Esplora API.
 ## Synopsis
 
 ```bash
-./dist/broadcast-tx [-h] [-V] [-v] [-n] --transaction-hex HEX
+./dist/broadcast-tx [-h] [-V] [-v] [-n] [--network NETWORK] --transaction-hex HEX
 ```
 
 ## Options
 
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `--transaction-hex HEX` — required hex-encoded signed transaction, or `-`
   to read it from stdin. `--transaction-hex=HEX` is also accepted.
 - `-v`, `--verbose` — print a success confirmation to stderr.
@@ -19,7 +21,7 @@ Broadcasts a signed transaction hex to the Blockstream Esplora API.
 
 ## Environment
 
-- `BTCX_API_URL` — comma-separated Esplora API roots (default: Blockstream)
+- `BTCX_API_URL` — comma-separated Esplora API roots (default: the selected network's API)
 - `BTCX_HTTP_TIMEOUT` — HTTP timeout in seconds (default: `30`)
 
 ## Output

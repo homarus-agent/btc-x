@@ -14,6 +14,7 @@ pub mod json;
 pub mod keygen_01;
 pub mod keys;
 pub mod mnemonic;
+pub mod network;
 pub mod report;
 pub mod spec;
 pub mod template;
@@ -30,6 +31,7 @@ pub use descriptor::{
 };
 pub use error::{GenError, Result};
 pub use keys::{ExtendedKey, KeyVersion, PathElement};
+pub use network::Network;
 pub use report::{
     AddressRecord, BrainWalletReport, DerivationReport, GeneratedMnemonicReport, TemplateAddress,
     TemplateGroup, TemplateReport, V01KeyReport,

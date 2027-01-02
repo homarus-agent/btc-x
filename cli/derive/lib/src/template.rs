@@ -5,9 +5,12 @@
 //! address index that is itself hardened, for example `m-0h-0h-ih`.
 //! This mirrors the notation used by the Python script of the same name.
 
-use crate::address::{wif_compressed, AddressScheme};
+use std::borrow::Cow;
+
+use crate::address::{wif_compressed_on, AddressScheme};
 use crate::error::{GenError, Result};
 use crate::keys::ExtendedKey;
+use crate::network::Network;
 use crate::report::{TemplateAddress, TemplateGroup};
 
 /// Every template the tool walks, in output order.
@@ -76,7 +79,7 @@ pub fn pattern_for(template: &str) -> String {
     template.replace('-', "/").replace('h', "'")
 }
 
-/// Builds the output group for a single template.
+/// Builds the output group for a single mainnet template.
 ///
 /// Templates that contain an address index produce `count` entries; the others
 /// produce exactly one entry with a `null` index.
@@ -84,7 +87,25 @@ pub fn pattern_for(template: &str) -> String {
 /// # Errors
 /// Returns an error when a BIP32 derivation step fails.
 pub fn build_group(master: &ExtendedKey, template: &str, count: usize) -> Result<TemplateGroup> {
-    let elements = parse_template(template)?;
+    build_group_on(master, template, count, Network::Mainnet)
+}
+
+/// Builds the output group for a single template on `network`.
+///
+/// Templates containing a BIP44/49/84/86 purpose walk coin type `1'` on
+/// non-mainnet networks. The `template` field keeps the configured template
+/// name while the derivation paths show the actual network-specific path.
+///
+/// # Errors
+/// Returns an error when a BIP32 derivation step fails.
+pub fn build_group_on(
+    master: &ExtendedKey,
+    template: &str,
+    count: usize,
+    network: Network,
+) -> Result<TemplateGroup> {
+    let effective = template_for_network(template, network);
+    let elements = parse_template(&effective)?;
     let scheme = scheme_for(template);
     let has_index = elements.iter().any(|(value, _)| value == "i");
 
@@ -99,10 +120,10 @@ pub fn build_group(master: &ExtendedKey, template: &str, count: usize) -> Result
             index,
             derivation: path,
             script_type: scheme.common_name().to_string(),
-            address: scheme.encode(&public)?.to_string(),
+            address: scheme.encode_on(&public, network)?.to_string(),
             public_key: hex::encode(public.inner.serialize()),
             private_key: hex::encode(secret.secret_bytes()),
-            private_key_wif: wif_compressed(&secret)?,
+            private_key_wif: wif_compressed_on(&secret, network)?,
         });
         if !has_index {
             break;
@@ -112,9 +133,23 @@ pub fn build_group(master: &ExtendedKey, template: &str, count: usize) -> Result
     Ok(TemplateGroup {
         template: template.to_string(),
         script_type: scheme.name().to_string(),
-        derivation_pattern: pattern_for(template),
+        derivation_pattern: pattern_for(&effective),
         addresses,
     })
+}
+
+/// Rewrites coin type `0h` to `1h` for BIP44/49/84/86 templates off mainnet.
+fn template_for_network(template: &str, network: Network) -> Cow<'_, str> {
+    if network.is_mainnet() {
+        return Cow::Borrowed(template);
+    }
+    let mut parts: Vec<&str> = template.split('-').collect();
+    if parts.len() >= 3 && matches!(parts[1], "44h" | "49h" | "84h" | "86h") && parts[2] == "0h" {
+        parts[2] = "1h";
+        Cow::Owned(parts.join("-"))
+    } else {
+        Cow::Borrowed(template)
+    }
 }
 
 /// Walks `elements` from `master`, substituting `index` wherever `i` appears.
@@ -148,14 +183,26 @@ fn derive_node(
     Ok((node, path))
 }
 
-/// Builds every configured template group in [`TEMPLATES`] order.
+/// Builds every configured mainnet template group in [`TEMPLATES`] order.
 ///
 /// # Errors
 /// Returns an error when a BIP32 derivation step fails.
 pub fn build_groups(master: &ExtendedKey, count: usize) -> Result<Vec<TemplateGroup>> {
+    build_groups_on(master, count, Network::Mainnet)
+}
+
+/// Builds every configured template group for `network` in [`TEMPLATES`] order.
+///
+/// # Errors
+/// Returns an error when a BIP32 derivation step fails.
+pub fn build_groups_on(
+    master: &ExtendedKey,
+    count: usize,
+    network: Network,
+) -> Result<Vec<TemplateGroup>> {
     TEMPLATES
         .iter()
-        .map(|template| build_group(master, template, count))
+        .map(|template| build_group_on(master, template, count, network))
         .collect()
 }
 

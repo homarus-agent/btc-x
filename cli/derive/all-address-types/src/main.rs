@@ -30,9 +30,9 @@ fn main() {
 /// fails.
 fn build_report(options: &cli::DerivationArgs) -> Result<TemplateReport> {
     let seed = mnemonic::seed(&options.mnemonic, BIP39_PASSPHRASE)?;
-    let master = ExtendedKey::master(&seed)?;
+    let master = ExtendedKey::master_on(&seed, options.network)?;
 
     Ok(TemplateReport {
-        templates: template::build_groups(&master, options.count)?,
+        templates: template::build_groups_on(&master, options.count, options.network)?,
     })
 }

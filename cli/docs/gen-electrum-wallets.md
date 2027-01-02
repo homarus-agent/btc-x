@@ -9,7 +9,7 @@ mnemonics, a BIP32 master private key, or a WIF private key.
 ./dist/gen-electrum-wallets [-h] [-V] [-v] [--input INPUT] [--key KEY]
                             [--outdir OUTDIR] [-o OUTPUT]
                             [--passphrase PASSPHRASE] [--account ACCOUNT]
-                            [--testnet | --no-testnet]
+                            [--network NETWORK] [--testnet | --no-testnet]
                             [--watch-only | --no-watch-only]
 ```
 
@@ -26,7 +26,10 @@ mnemonics, a BIP32 master private key, or a WIF private key.
   `wallets`)
 - `--passphrase PASSPHRASE` — BIP39 passphrase applied to all seeds
 - `--account ACCOUNT` — account index, `0..2147483647` (default: `0`)
-- `--testnet`, `--no-testnet` — use testnet coin type and key versions
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
+- `--testnet`, `--no-testnet` — shorthand for `--network testnet` /
+  `--network mainnet` — use testnet coin type and key versions
 - `--watch-only`, `--no-watch-only` — omit private keys from Electrum files
 
 ## Outputs

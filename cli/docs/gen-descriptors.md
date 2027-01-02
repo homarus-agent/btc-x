@@ -15,7 +15,7 @@ material.
                        [--mnemonic MNEMONIC] [--outdir DIR | -o DIR | --output DIR]
                        [--passphrase PASSPHRASE] [--account ACCOUNT]
                        [--purpose PURPOSE] [--script-type SCRIPT_TYPE]
-                       [--testnet | --no-testnet] [--private | --no-private]
+                       [--network NETWORK] [--testnet | --no-testnet] [--private | --no-private]
                        [--origin ORIGIN] [--verbose | --no-verbose]
 ```
 
@@ -42,8 +42,10 @@ material.
 - `--origin ORIGIN` — key origin for account-level or WIF `--key` input, for
   example `73c5da0a/84'/0'/0'` or `[73c5da0a/84'/0'/0']`. Root fingerprint is
   taken from this value.
-- `--testnet`, `--no-testnet` — use testnet coin type `1'` and `tpub`/`tprv`
-  keys
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
+- `--testnet`, `--no-testnet` — shorthand for `--network testnet` /
+  `--network mainnet`; uses coin type `1'` and `tpub`/`tprv` keys off mainnet
 - `--private`, `--no-private` — include private descriptors (default: public
   read-only only)
 

@@ -26,7 +26,12 @@ fn main() {
         env!("CARGO_PKG_VERSION"),
         cli::parse_derivation_args(&program, DESCRIPTION, &cli::argv()),
     );
-    let report = SPEC.run(&options.mnemonic, BIP39_PASSPHRASE, options.count);
+    let report = SPEC.run_on(
+        &options.mnemonic,
+        BIP39_PASSPHRASE,
+        options.count,
+        options.network,
+    );
 
     cli::print_json(report);
 }

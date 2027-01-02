@@ -15,8 +15,7 @@
 # fields (template, path, scheme, address) before it is stored in the temp
 # directory. Only public data ever reaches disk.
 #
-# Mainnet only: the templates hardcode coin type 0' (BIP44/49/84/86), so
-# testnet/signet wallets cannot be audited with this script.
+# Use --network to select mainnet (default), testnet, signet or regtest.
 #
 # The BIP39 passphrase is not supported: all-address-types uses an empty
 # passphrase. Wallets created with a passphrase will show the wrong addresses.
@@ -31,7 +30,9 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 # ---------------------------------------------------------------------------
 
 COUNT=5
+NETWORK="mainnet"
 API="https://blockstream.info/api"
+API_EXPLICIT=false
 TIMEOUT=15
 DELAY_MS=100
 FUNDED_ONLY=false
@@ -57,9 +58,11 @@ with echo disabled. It is never printed and never written to disk.
 
 Options:
   -n, --count N        addresses per derivation template (default: 5)
-      --api URL        Esplora API root (default: https://blockstream.info/api)
-                       Use your own instance to avoid leaking your address
-                       set to a third party, e.g. http://127.0.0.1:3000
+      --network NET    mainnet, testnet, signet or regtest (default: mainnet)
+      --api URL        Esplora API root (default: the selected network's API;
+                       regtest defaults to http://127.0.0.1:3000). Use your own
+                       instance to avoid leaking your address set to a third
+                       party.
       --timeout SECS   per-request timeout (default: 15)
       --delay MS       pause between API requests (default: 100)
       --mnemonic-file F
@@ -173,7 +176,7 @@ read_mnemonic() {
 derive_addresses() {
     local mnemonic="$1" output="$2" derivation_json
 
-    if ! derivation_json="$("$BIN" --count "$COUNT" --mnemonic "$mnemonic" 2>"$output.derive.err")"; then
+    if ! derivation_json="$("$BIN" --network "$NETWORK" --count "$COUNT" --mnemonic "$mnemonic" 2>"$output.derive.err")"; then
         printf 'error: address derivation failed\n' >&2
         sed 's/^/  /' "$output.derive.err" >&2 || true
         exit 2
@@ -266,9 +269,20 @@ while (($# > 0)); do
             COUNT="$2"
             shift 2
             ;;
+        --network)
+            (($# >= 2)) || die "$1 requires a value"
+            NETWORK="${2,,}"
+            shift 2
+            ;;
+        --network=*)
+            NETWORK="${1#*=}"
+            NETWORK="${NETWORK,,}"
+            shift
+            ;;
         --api)
             (($# >= 2)) || die "$1 requires a value"
             API="${2%/}"
+            API_EXPLICIT=true
             shift 2
             ;;
         --timeout)
@@ -321,6 +335,28 @@ done
 ((COUNT <= 500)) || die "--count is capped at 500 to stay polite to public APIs"
 [[ "$TIMEOUT" =~ ^[0-9]+$ ]] || die "--timeout must be an integer number of seconds"
 [[ "$DELAY_MS" =~ ^[0-9]+$ ]] || die "--delay must be an integer number of milliseconds"
+case "$NETWORK" in
+    mainnet | bitcoin | btc)
+        NETWORK="mainnet"
+        DEFAULT_API="https://blockstream.info/api"
+        ;;
+    testnet | testnet3)
+        NETWORK="testnet"
+        DEFAULT_API="https://blockstream.info/testnet/api"
+        ;;
+    signet)
+        DEFAULT_API="https://blockstream.info/signet/api"
+        ;;
+    regtest)
+        DEFAULT_API="http://127.0.0.1:3000"
+        ;;
+    *)
+        die "--network must be one of mainnet, testnet, signet, regtest"
+        ;;
+esac
+if [[ "$API_EXPLICIT" == false ]]; then
+    API="$DEFAULT_API"
+fi
 [[ "$API" =~ ^https?:// ]] || die "--api must be an http(s) URL"
 
 require_tool jq
@@ -461,6 +497,7 @@ ERROR_COUNT="${ERROR_COUNT:-0}"
 
 if [[ "$OUTPUT_JSON" == true ]]; then
     jq --indent 4 -n \
+        --arg network "$NETWORK" \
         --argjson count "$COUNT" \
         --argjson total_sats "$TOTAL_SATS" \
         --argjson total_pending "$TOTAL_PENDING" \
@@ -487,7 +524,7 @@ if [[ "$OUTPUT_JSON" == true ]]; then
             columns
             | map({address: .[0], derivation: .[1], message: .[2]});
         {
-            network: "mainnet",
+            network: $network,
             read_only: true,
             count_per_template: $count,
             addresses_queried: $addresses_queried,

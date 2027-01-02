@@ -7,20 +7,60 @@ use std::process;
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_API: &str = "https://blockstream.info/api";
 const DEFAULT_RETRIES: u32 = 3;
 const DEFAULT_BACKOFF_MS: u64 = 500;
 const DEFAULT_MAX_BACKOFF_MS: u64 = 30_000;
 
+/// Supported Bitcoin networks and their default Esplora API roots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Network {
+    Mainnet,
+    Testnet,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "mainnet" | "main" | "bitcoin" | "btc" => Some(Self::Mainnet),
+            "testnet" | "testnet3" | "testnet4" | "test" => Some(Self::Testnet),
+            "signet" => Some(Self::Signet),
+            "regtest" | "reg" => Some(Self::Regtest),
+            _ => None,
+        }
+    }
+
+    const fn default_api(self) -> &'static str {
+        match self {
+            Self::Mainnet => "https://blockstream.info/api",
+            Self::Testnet => "https://blockstream.info/testnet/api",
+            Self::Signet => "https://blockstream.info/signet/api",
+            Self::Regtest => "http://127.0.0.1:3000",
+        }
+    }
+}
+
+const NETWORK_CHOICES: &str = "mainnet, testnet, signet, regtest";
+
 /// Human readable description attached to every UTXO report.
-const DESCRIPTION: &str = "Bitcoin UTXO set (Blockstream Esplora API, mainnet)";
+fn description(network: Network) -> &'static str {
+    match network {
+        Network::Mainnet => "Bitcoin UTXO set (Blockstream Esplora API, mainnet)",
+        Network::Testnet => "Bitcoin UTXO set (Blockstream Esplora API, testnet)",
+        Network::Signet => "Bitcoin UTXO set (Blockstream Esplora API, signet)",
+        Network::Regtest => "Bitcoin UTXO set (Blockstream Esplora API, regtest)",
+    }
+}
 
 /// Esplora API roots, in priority order.
 ///
-/// `BTCX_API_URL` may hold a comma-separated list. Each root is tried in turn,
-/// so a rate-limited host does not fail the whole lookup.
-fn api_roots() -> Vec<String> {
-    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| DEFAULT_API.to_string());
+/// `BTCX_API_URL` may hold a comma-separated list; when unset the default API
+/// for the selected network is used. Each root is tried in turn, so a
+/// rate-limited host does not fail the whole lookup.
+fn api_roots(network: Network) -> Vec<String> {
+    let default = network.default_api().to_string();
+    let raw = env::var("BTCX_API_URL").unwrap_or_else(|_| default.clone());
     let roots: Vec<String> = raw
         .split(',')
         .map(|root| root.trim().trim_end_matches('/').to_string())
@@ -28,7 +68,7 @@ fn api_roots() -> Vec<String> {
         .collect();
 
     if roots.is_empty() {
-        vec![DEFAULT_API.to_string()]
+        vec![default]
     } else {
         roots
     }
@@ -202,17 +242,20 @@ fn program_name(args: &[String], fallback: &str) -> String {
 
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] --address ADDRESS\n\n\
+        "usage: {program} [-h] [-V] [--network NETWORK] --address ADDRESS\n\n\
          Fetch the UTXO set for one Bitcoin address from the Blockstream Esplora\n\
          API. A single JSON report is written to stdout; warnings and errors go\n\
          to stderr.\n\n\
          options:\n  \
          -h, --help         (flag) show this help message and exit\n  \
          -V, --version      (flag) print '{program} <version>' and exit\n  \
-         --address ADDRESS  (STRING, required) mainnet Bitcoin address. Both\n                            \
-         --address ADDRESS and --address=ADDRESS accepted.\n\n\
+         --network NETWORK  (STRING, optional) one of mainnet, testnet, signet\n                            \
+         or regtest (default: mainnet). Both --network NETWORK and\n                            \
+         --network=NETWORK accepted.\n  \
+         --address ADDRESS  (STRING, required) Bitcoin address for the selected\n                            \
+         network. Both --address ADDRESS and --address=ADDRESS accepted.\n\n\
          environment:\n  \
-         BTCX_API_URL               comma-separated Esplora API roots (default: Blockstream)\n  \
+         BTCX_API_URL               comma-separated Esplora API roots (default: network API)\n  \
          BTCX_HTTP_TIMEOUT          HTTP timeout in seconds (default: 30)\n  \
          BTCX_HTTP_RETRIES          retry attempts per endpoint (default: 3)\n  \
          BTCX_HTTP_BACKOFF_MS       initial backoff in milliseconds (default: 500)\n  \
@@ -255,6 +298,7 @@ fn main() {
     let program = program_name(&args, "fetch-utxos");
 
     let mut address_option: Option<String> = None;
+    let mut network = Network::Mainnet;
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mut index = 0;
 
@@ -268,6 +312,31 @@ fn main() {
             "-V" | "--version" => {
                 println!("{program} {}", env!("CARGO_PKG_VERSION"));
                 return;
+            }
+            "--network" => {
+                index += 1;
+                let value = rest.get(index).unwrap_or_else(|| {
+                    usage_error(&program, "argument --network: expected one argument")
+                });
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Network::parse(value).unwrap_or_else(|| {
+                    usage_error(
+                        &program,
+                        &format!(
+                            "argument --network: invalid choice: '{value}' (choose from {NETWORK_CHOICES})"
+                        ),
+                    )
+                });
             }
             "--address" => {
                 index += 1;
@@ -297,14 +366,13 @@ fn main() {
         index += 1;
     }
 
-    let address_value = address_option.unwrap_or_else(|| {
-        usage_error(&program, "--address is required")
-    });
+    let address_value =
+        address_option.unwrap_or_else(|| usage_error(&program, "--address is required"));
     let address = address_value.trim();
     if !valid_address(address) {
         usage_error(&program, &format!("invalid Bitcoin address: '{address}'"));
     }
-    let roots = api_roots();
+    let roots = api_roots(network);
 
     let client = match Client::builder()
         .timeout(Duration::from_secs(http_timeout()))
@@ -320,7 +388,7 @@ fn main() {
     match fetch_utxos(&client, &roots, address) {
         Ok(utxos) => {
             let report = UtxoReport {
-                description: DESCRIPTION,
+                description: description(network),
                 utxos,
             };
             match to_string_pretty(&report) {

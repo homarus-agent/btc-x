@@ -8,7 +8,7 @@
 //! The output contains raw private keys. Never use this for real funds without
 //! understanding the risks.
 
-use btcx_gen::{cli, keygen_01};
+use btcx_gen::{cli, keygen_01, Network};
 
 fn main() {
     let program = cli::program_name();
@@ -16,6 +16,7 @@ fn main() {
 
     let mut selftest = false;
     let mut private_key: Option<String> = None;
+    let mut network = Network::Mainnet;
     let mut index = 0;
 
     while index < args.len() {
@@ -47,6 +48,21 @@ fn main() {
                         .to_string(),
                 );
             }
+            "--network" => {
+                index += 1;
+                let value = args.get(index).unwrap_or_else(|| {
+                    eprintln!("{program}: error: argument --network: expected one argument");
+                    eprintln!("Try '{program} --help' for more information.");
+                    std::process::exit(2)
+                });
+                network = parse_network(&program, value);
+            }
+            other if other.starts_with("--network=") => {
+                network = parse_network(
+                    &program,
+                    other.strip_prefix("--network=").expect("checked prefix"),
+                );
+            }
             other if other.starts_with('-') => {
                 eprintln!("{program}: error: unrecognized arguments: {other}");
                 eprintln!("Try '{program} --help' for more information.");
@@ -64,38 +80,49 @@ fn main() {
     }
 
     if selftest {
-        std::process::exit(run_selftest());
+        std::process::exit(run_selftest(network));
     }
 
     match private_key {
         Some(key) => match keygen_01::parse_secret(&key) {
-            Ok(secret) => cli::print_json(keygen_01::build(&secret)),
+            Ok(secret) => cli::print_json(keygen_01::build_on(&secret, network)),
             Err(error) => {
                 eprintln!("{program}: error: {error}");
                 eprintln!("Try '{program} --help' for more information.");
                 std::process::exit(2);
             }
         },
-        None => cli::print_json(keygen_01::generate()),
+        None => cli::print_json(keygen_01::generate_on(network)),
     }
 }
 
+fn parse_network(program: &str, value: &str) -> Network {
+    Network::from_name(value).unwrap_or_else(|| {
+        eprintln!(
+            "{program}: error: argument --network: invalid choice: '{value}' (choose from {})",
+            Network::CHOICES
+        );
+        eprintln!("Try '{program} --help' for more information.");
+        std::process::exit(2)
+    })
+}
+
 /// Runs the self test and prints the same lines as the Python original.
-fn run_selftest() -> i32 {
-    match keygen_01::selftest_report() {
+fn run_selftest(network: Network) -> i32 {
+    match keygen_01::selftest_report_on(network) {
         Ok(report) => {
-            let passed = report.address == keygen_01::SELFTEST_ADDRESS
-                && report.private_key_wif_uncompressed == keygen_01::SELFTEST_WIF;
+            let expected_address = keygen_01::selftest_address(network);
+            let expected_wif = keygen_01::selftest_wif(network);
+            let passed = report.address == expected_address
+                && report.private_key_wif_uncompressed == expected_wif;
 
             println!(
                 "selftest address : {} (expected {})",
-                report.address,
-                keygen_01::SELFTEST_ADDRESS
+                report.address, expected_address
             );
             println!(
                 "selftest WIF     : {} (expected {})",
-                report.private_key_wif_uncompressed,
-                keygen_01::SELFTEST_WIF
+                report.private_key_wif_uncompressed, expected_wif
             );
             println!(
                 "selftest result  : {}",
@@ -112,8 +139,10 @@ fn run_selftest() -> i32 {
 }
 
 fn usage(program: &str) -> String {
+    let indent = " ".repeat(8 + program.len());
     format!(
-        "usage: {program} [-h] [-V] [--selftest] [--private-key PRIVATE_KEY_HEX]\n\n\
+        "usage: {program} [-h] [-V] [--selftest] [--private-key PRIVATE_KEY_HEX]\n\
+         {indent}[--network NETWORK]\n\n\
          Generate or convert a Bitcoin v0.1 style key (uncompressed pubkey, P2PKH).\n\n\
          options:\n  \
          -h, --help                (flag) show this help message and exit\n  \
@@ -121,10 +150,14 @@ fn usage(program: &str) -> String {
          --selftest                (flag) verify against the private key 1 test vector\n  \
          --private-key PRIVATE_KEY_HEX\n                           \
          (STRING, optional) 64-hex private key; a random key is generated\n                           \
-         when omitted. Both --private-key HEX and --private-key=HEX accepted.\n\n\
+         when omitted. Both --private-key HEX and --private-key=HEX accepted.\n  \
+         --network NETWORK         (STRING, optional) one of mainnet, testnet, signet\n                           \
+         or regtest (default: mainnet). Both --network NETWORK and\n                           \
+         --network=NETWORK accepted.\n\n\
          exit codes:\n\
            0  success (self test passed)\n\
            1  runtime failure (self test failed or an internal error)\n\
-           2  usage error (bad arguments, invalid options or a bad key)\n"
+           2  usage error (bad arguments, invalid options or a bad key)\n",
+        indent = indent
     )
 }

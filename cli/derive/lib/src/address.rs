@@ -1,10 +1,11 @@
-//! Address and WIF encoders for the Bitcoin mainnet.
+//! Address and WIF encoders for the supported Bitcoin networks.
 
 use bitcoin::key::UntweakedPublicKey;
 use bitcoin::secp256k1::{Secp256k1, SecretKey};
-use bitcoin::{Address, CompressedPublicKey, Network, PrivateKey, PublicKey, XOnlyPublicKey};
+use bitcoin::{Address, CompressedPublicKey, PrivateKey, PublicKey, XOnlyPublicKey};
 
 use crate::error::{GenError, Result};
+use crate::network::Network;
 
 /// The mainnet address encodings used by the generation tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,42 +60,69 @@ impl AddressScheme {
     /// Returns [`GenError::Address`] when the key cannot be compressed or the
     /// address cannot be built.
     pub fn encode(self, public_key: &PublicKey) -> Result<Address> {
-        let network = Network::Bitcoin;
+        self.encode_on(public_key, Network::Mainnet)
+    }
+
+    /// Encodes `public_key` into an address for `network` and this scheme.
+    ///
+    /// # Errors
+    /// Returns [`GenError::Address`] when the key cannot be compressed or the
+    /// address cannot be built.
+    pub fn encode_on(self, public_key: &PublicKey, network: Network) -> Result<Address> {
+        let bitcoin_network = network.bitcoin();
         let address = match self {
-            Self::P2pkh => Address::p2pkh(public_key, network),
-            Self::P2wpkh => Address::p2wpkh(&compressed(public_key)?, network),
-            Self::P2shP2wpkh => Address::p2shwpkh(&compressed(public_key)?, network),
+            Self::P2pkh => Address::p2pkh(public_key, bitcoin_network),
+            Self::P2wpkh => Address::p2wpkh(&compressed(public_key)?, bitcoin_network),
+            Self::P2shP2wpkh => Address::p2shwpkh(&compressed(public_key)?, bitcoin_network),
             Self::P2tr => {
                 let untweaked = UntweakedPublicKey::from(XOnlyPublicKey::from(*public_key));
-                Address::p2tr(&Secp256k1::new(), untweaked, None, network)
+                Address::p2tr(&Secp256k1::new(), untweaked, None, bitcoin_network)
             }
         };
         Ok(address)
     }
 }
 
-/// Encodes `secret` as a compressed WIF string (starts with `K` or `L`).
+/// Encodes `secret` as a compressed mainnet WIF string (starts with `K` or `L`).
 ///
 /// # Errors
 /// Never fails today; the result type keeps the encoder API uniform with
 /// [`AddressScheme::encode`].
 pub fn wif_compressed(secret: &SecretKey) -> Result<String> {
-    Ok(to_wif(*secret, true))
+    wif_compressed_on(secret, Network::Mainnet)
 }
 
-/// Encodes `secret` as an uncompressed WIF string (starts with `5`).
+/// Encodes `secret` as a compressed WIF string for `network`.
+///
+/// # Errors
+/// Never fails today; the result type keeps the encoder API uniform with
+/// [`AddressScheme::encode_on`].
+pub fn wif_compressed_on(secret: &SecretKey, network: Network) -> Result<String> {
+    Ok(to_wif(*secret, true, network))
+}
+
+/// Encodes `secret` as an uncompressed mainnet WIF string (starts with `5`).
 ///
 /// # Errors
 /// Never fails today; the result type keeps the encoder API uniform with
 /// [`AddressScheme::encode`].
 pub fn wif_uncompressed(secret: &SecretKey) -> Result<String> {
-    Ok(to_wif(*secret, false))
+    wif_uncompressed_on(secret, Network::Mainnet)
 }
 
-fn to_wif(secret: SecretKey, compressed: bool) -> String {
+/// Encodes `secret` as an uncompressed WIF string for `network`.
+///
+/// # Errors
+/// Never fails today; the result type keeps the encoder API uniform with
+/// [`AddressScheme::encode_on`].
+pub fn wif_uncompressed_on(secret: &SecretKey, network: Network) -> Result<String> {
+    Ok(to_wif(*secret, false, network))
+}
+
+fn to_wif(secret: SecretKey, compressed: bool, network: Network) -> String {
     let private = PrivateKey {
         compressed,
-        network: Network::Bitcoin.into(),
+        network: network.bitcoin().into(),
         inner: secret,
     };
     private.to_wif()
@@ -107,6 +135,14 @@ fn to_wif(secret: SecretKey, compressed: bool) -> String {
 /// Propagates any failure from [`AddressScheme::encode`].
 pub fn p2pkh_address(public_key: &PublicKey) -> Result<Address> {
     AddressScheme::P2pkh.encode(public_key)
+}
+
+/// Encodes `public_key` as a P2PKH address for `network`.
+///
+/// # Errors
+/// Propagates any failure from [`AddressScheme::encode_on`].
+pub fn p2pkh_address_on(public_key: &PublicKey, network: Network) -> Result<Address> {
+    AddressScheme::P2pkh.encode_on(public_key, network)
 }
 
 fn compressed(public_key: &PublicKey) -> Result<CompressedPublicKey> {

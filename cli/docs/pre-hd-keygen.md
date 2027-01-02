@@ -11,6 +11,7 @@ uncompressed public key, P2PKH address, uncompressed WIF, and the OpenSSL
 
 ```bash
 ./dist/pre-hd-keygen [-h] [-V] [--selftest] [--private-key PRIVATE_KEY_HEX]
+                          [--network NETWORK]
 ```
 
 ## Options
@@ -19,6 +20,8 @@ uncompressed public key, P2PKH address, uncompressed WIF, and the OpenSSL
   characters, optional `0x` prefix). A random key is generated when omitted.
   `--private-key=HEX` is also accepted.
 - `--selftest` — verify against the private key `1` test vector
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `-h`, `--help` — show help and exit
 - `-V`, `--version` — print version and exit
 
@@ -31,7 +34,7 @@ Prints JSON to stdout with fields:
 - `private_key_wif_uncompressed` — uncompressed WIF private key
 - `public_key_uncompressed` — 65-byte uncompressed public key in hex
 - `hash160` — RIPEMD-160(SHA-256(pubkey)) in hex
-- `address` — mainnet P2PKH address
+- `address` — P2PKH address for the selected network
 - `openssl_der_private_key_hex` — OpenSSL DER `ECPrivateKey` blob in hex
 
 ## Exit codes

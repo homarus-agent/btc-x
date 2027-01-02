@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::json;
 use crate::mnemonic::DEFAULT_MNEMONIC;
+use crate::network::Network;
 
 /// The mnemonic and address count accepted by the derivation tools.
 #[derive(Debug, Clone)]
@@ -15,6 +16,8 @@ pub struct DerivationArgs {
     pub mnemonic: String,
     /// How many addresses to derive.
     pub count: usize,
+    /// The Bitcoin network to derive addresses for.
+    pub network: Network,
 }
 
 /// Something the caller should print and exit for, rather than a hard failure.
@@ -67,6 +70,7 @@ pub fn parse_derivation_args(
     let label = format!("argument {} COUNT", COUNT_FLAGS.join("/"));
     let mut mnemonic: Option<String> = None;
     let mut count: Option<usize> = None;
+    let mut network: Option<Network> = None;
     let mut index = 0;
 
     while index < args.len() {
@@ -74,22 +78,24 @@ pub fn parse_derivation_args(
         match arg {
             "-h" | "--help" => return Err(CliError::Help(usage(program, description))),
             "-V" | "--version" => return Err(CliError::Version),
-            "-n" | "--count" | "--mnemonic" => {
+            "-n" | "--count" | "--mnemonic" | "--network" => {
                 index += 1;
-                let value = args
-                    .get(index)
-                    .ok_or_else(|| CliError::Invalid(format!("argument {arg}: expected one argument")))?;
-                if arg == "--mnemonic" {
-                    mnemonic = Some(value.clone());
-                } else {
-                    count = Some(parse_count(value, &label)?);
+                let value = args.get(index).ok_or_else(|| {
+                    CliError::Invalid(format!("argument {arg}: expected one argument"))
+                })?;
+                match arg {
+                    "--mnemonic" => mnemonic = Some(value.clone()),
+                    "--network" => network = Some(parse_network(value)?),
+                    _ => count = Some(parse_count(value, &label)?),
                 }
             }
             other if other.starts_with("--mnemonic=") => {
-                let value = other
-                    .strip_prefix("--mnemonic=")
-                    .expect("checked prefix");
+                let value = other.strip_prefix("--mnemonic=").expect("checked prefix");
                 mnemonic = Some(value.to_string());
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Some(parse_network(value)?);
             }
             other => {
                 if let Some(value) = inline_count_value(other) {
@@ -111,6 +117,7 @@ pub fn parse_derivation_args(
     Ok(DerivationArgs {
         mnemonic: mnemonic.unwrap_or_else(|| DEFAULT_MNEMONIC.to_string()),
         count: count.unwrap_or(1),
+        network: network.unwrap_or_default(),
     })
 }
 
@@ -125,22 +132,45 @@ pub fn parse_all_types_args(
     parse_derivation_args(program, description, args)
 }
 
-/// Parses the `--strength` flag of the mnemonic generation tool.
+/// The strength and network accepted by the mnemonic generation tool.
+#[derive(Debug, Clone)]
+pub struct MnemonicArgs {
+    /// Entropy strength in bits.
+    pub strength: usize,
+    /// The Bitcoin network whose root key version is reported.
+    pub network: Network,
+}
+
+/// Parses the `--strength` flag of the mnemonic generation tool (mainnet).
 ///
 /// # Errors
 /// Returns [`CliError::Help`] for `-h`/`--help`, [`CliError::Version`] for
 /// `-V`/`--version`, and [`CliError::Invalid`] for anything that is not one of
 /// the five BIP39 strengths.
 pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliError> {
+    parse_mnemonic_args("generate-mnemonic", args).map(|parsed| parsed.strength)
+}
+
+/// Parses the `--strength` and `--network` options of `generate-mnemonic`.
+///
+/// # Errors
+/// Returns [`CliError::Help`] for `-h`/`--help`, [`CliError::Version`] for
+/// `-V`/`--version`, and [`CliError::Invalid`] for unknown flags or invalid
+/// values.
+pub fn parse_mnemonic_args(
+    program: &str,
+    args: &[String],
+) -> std::result::Result<MnemonicArgs, CliError> {
     const CHOICES: [usize; 5] = [128, 160, 192, 224, 256];
 
     let mut strength: Option<usize> = None;
+    let mut network: Option<Network> = None;
     let mut index = 0;
 
     while index < args.len() {
         let arg = args[index].as_str();
         match arg {
-            "-h" | "--help" => return Err(CliError::Help(strength_usage())),
+            "-h" | "--help" => return Err(CliError::Help(strength_usage(program))),
             "-V" | "--version" => return Err(CliError::Version),
             "-s" | "--strength" => {
                 index += 1;
@@ -148,6 +178,17 @@ pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliErr
                     CliError::Invalid("argument -s/--strength: expected one argument".to_string())
                 })?;
                 strength = Some(parse_strength(value, &CHOICES)?);
+            }
+            "--network" => {
+                index += 1;
+                let value = args.get(index).ok_or_else(|| {
+                    CliError::Invalid("argument --network: expected one argument".to_string())
+                })?;
+                network = Some(parse_network(value)?);
+            }
+            other if other.starts_with("--network=") => {
+                let value = other.strip_prefix("--network=").expect("checked prefix");
+                network = Some(parse_network(value)?);
             }
             other => {
                 let value = other
@@ -160,7 +201,10 @@ pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliErr
         index += 1;
     }
 
-    Ok(strength.unwrap_or(128))
+    Ok(MnemonicArgs {
+        strength: strength.unwrap_or(128),
+        network: network.unwrap_or_default(),
+    })
 }
 
 /// Unwraps a parse result, handling help, version and usage errors.
@@ -212,6 +256,15 @@ fn inline_count_value(arg: &str) -> Option<&str> {
         .or_else(|| arg.strip_prefix("-n").filter(|value| !value.is_empty()))
 }
 
+fn parse_network(value: &str) -> std::result::Result<Network, CliError> {
+    Network::from_name(value).ok_or_else(|| {
+        CliError::Invalid(format!(
+            "argument --network: invalid choice: '{value}' (choose from {})",
+            Network::CHOICES
+        ))
+    })
+}
+
 fn parse_count(value: &str, label: &str) -> std::result::Result<usize, CliError> {
     match value.parse::<i64>() {
         Ok(parsed) if parsed >= 1 => Ok(parsed as usize),
@@ -252,7 +305,8 @@ exit codes:
 
 fn usage(program: &str, description: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]\n\n\
+        "usage: {program} [-h] [-V] [-n COUNT] [--count COUNT] [--mnemonic MNEMONIC]\n\
+         {indent}[--network NETWORK]\n\n\
          {description}\n\n\
          options:\n  \
          -h, --help           (flag) show this help message and exit\n  \
@@ -263,48 +317,80 @@ fn usage(program: &str, description: &str) -> String {
          backward compatibility although it conventionally means --dry-run.\n  \
          --mnemonic MNEMONIC  (STRING, optional) quoted 12- or 24-word BIP39\n                       \
          mnemonic; defaults to the public test mnemonic. Both\n                       \
-         --mnemonic MNEMONIC and --mnemonic=MNEMONIC accepted.\n\n\
+         --mnemonic MNEMONIC and --mnemonic=MNEMONIC accepted.\n  \
+         --network NETWORK    (STRING, optional) one of mainnet, testnet, signet\n                       \
+         or regtest (default: mainnet). Both --network NETWORK and\n                       \
+         --network=NETWORK accepted.\n\n\
+         {EXIT_CODES_HELP}",
+        indent = " ".repeat(8 + program.len())
+    )
+}
+
+fn strength_usage(program: &str) -> String {
+    let indent = " ".repeat(8 + program.len());
+    format!(
+        "usage: {program} [-h] [-V] [-s STRENGTH] [--strength STRENGTH]\n\
+         {indent}[--network NETWORK]\n\n\
+         Generate a BIP39 mnemonic, seed, and BIP32 root key.\n\n\
+         options:\n  \
+         -h, --help            (flag) show this help message and exit\n  \
+         -V, --version         (flag) print '{program} <version>' and exit\n  \
+         -s STRENGTH, --strength STRENGTH\n                       \
+         (INTEGER, optional; one of 128, 160, 192, 224, 256)\n                       \
+         Strength of the mnemonic in bits (default: 128 for 12 words,\n                       \
+         256 for 24 words). Both --strength N and --strength=N accepted.\n  \
+         --network NETWORK     (STRING, optional) one of mainnet, testnet, signet\n                       \
+         or regtest (default: mainnet). Both --network NETWORK and\n                       \
+         --network=NETWORK accepted.\n\n\
          {EXIT_CODES_HELP}"
     )
 }
 
-fn strength_usage() -> String {
-    format!(
-        "usage: generate-mnemonic [-h] [-V] [-s STRENGTH] [--strength STRENGTH]\n\n\
-         Generate a BIP39 mnemonic, seed, and BIP32 root key.\n\n\
-         options:\n  \
-         -h, --help            (flag) show this help message and exit\n  \
-         -V, --version         (flag) print 'generate-mnemonic <version>' and exit\n  \
-         -s STRENGTH, --strength STRENGTH\n                       \
-         (INTEGER, optional; one of 128, 160, 192, 224, 256)\n                       \
-         Strength of the mnemonic in bits (default: 128 for 12 words,\n                       \
-         256 for 24 words). Both --strength N and --strength=N accepted.\n\n\
-         {EXIT_CODES_HELP}"
-    )
+/// The passphrase and network accepted by `brain-wallet`.
+#[derive(Debug, Clone)]
+pub struct BrainWalletArgs {
+    /// The brain wallet passphrase.
+    pub passphrase: String,
+    /// The Bitcoin network to encode the address and WIF for.
+    pub network: Network,
 }
 
 /// Help text for `brain-wallet`.
 pub fn passphrase_usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--passphrase PASSPHRASE]\n\n\
+        "usage: {program} [-h] [-V] [--passphrase PASSPHRASE] [--network NETWORK]\n\n\
          Derive a Bitcoin address from a BIP39-passphrase-style brain wallet.\n\n\
          options:\n  \
          -h, --help                  (flag) show this help message and exit\n  \
          -V, --version               (flag) print '{program} <version>' and exit\n  \
          --passphrase PASSPHRASE     (STRING, optional) passphrase; an empty\n                              \
          passphrase derives the well-known empty wallet. Both\n                              \
-         --passphrase VALUE and --passphrase=VALUE accepted.\n\n\
+         --passphrase VALUE and --passphrase=VALUE accepted.\n  \
+         --network NETWORK           (STRING, optional) one of mainnet, testnet,\n                              \
+         signet or regtest (default: mainnet). Both\n                              \
+         --network NETWORK and --network=NETWORK accepted.\n\n\
          {EXIT_CODES_HELP}"
     )
 }
 
-/// Parses the `--passphrase` option of `brain-wallet`, rejecting unknown
-/// options and positional arguments.
+/// Parses the `--passphrase` option of `brain-wallet` (mainnet).
+///
+/// Prefer [`parse_brain_wallet_args`] when the network is also needed.
 pub fn parse_passphrase_args(
     program: &str,
     args: &[String],
 ) -> std::result::Result<String, CliError> {
+    parse_brain_wallet_args(program, args).map(|parsed| parsed.passphrase)
+}
+
+/// Parses the `--passphrase` and `--network` options of `brain-wallet`,
+/// rejecting unknown options and positional arguments.
+pub fn parse_brain_wallet_args(
+    program: &str,
+    args: &[String],
+) -> std::result::Result<BrainWalletArgs, CliError> {
     let mut passphrase: Option<String> = None;
+    let mut network: Option<Network> = None;
     let mut index = 0;
 
     while index < args.len() {
@@ -319,6 +405,13 @@ pub fn parse_passphrase_args(
                 })?;
                 passphrase = Some(value.clone());
             }
+            "--network" => {
+                index += 1;
+                let value = args.get(index).ok_or_else(|| {
+                    CliError::Invalid("argument --network: expected one argument".to_string())
+                })?;
+                network = Some(parse_network(value)?);
+            }
             other if other.starts_with("--passphrase=") => {
                 passphrase = Some(
                     other
@@ -326,6 +419,11 @@ pub fn parse_passphrase_args(
                         .expect("checked prefix")
                         .to_string(),
                 );
+            }
+            other if other.starts_with("--network=") => {
+                network = Some(parse_network(
+                    other.strip_prefix("--network=").expect("checked prefix"),
+                )?);
             }
             other if other.starts_with('-') && other != "-" => {
                 return Err(CliError::Invalid(format!(
@@ -341,7 +439,10 @@ pub fn parse_passphrase_args(
         index += 1;
     }
 
-    Ok(passphrase.unwrap_or_default())
+    Ok(BrainWalletArgs {
+        passphrase: passphrase.unwrap_or_default(),
+        network: network.unwrap_or_default(),
+    })
 }
 
 #[cfg(test)]
@@ -490,14 +591,10 @@ mod tests {
             "correct horse"
         );
         assert_eq!(
-            parse_passphrase_args("tool", &args(&["--passphrase=correct horse"]))
-                .expect("parses"),
+            parse_passphrase_args("tool", &args(&["--passphrase=correct horse"])).expect("parses"),
             "correct horse"
         );
-        assert_eq!(
-            parse_passphrase_args("tool", &[]).expect("parses"),
-            ""
-        );
+        assert_eq!(parse_passphrase_args("tool", &[]).expect("parses"), "");
         assert!(matches!(
             parse_passphrase_args("tool", &args(&["--bogus"])),
             Err(CliError::Invalid(_))

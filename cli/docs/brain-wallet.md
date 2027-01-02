@@ -9,13 +9,15 @@ Derives a legacy P2PKH brain wallet from a passphrase. The private key is
 ## Synopsis
 
 ```bash
-./dist/brain-wallet [-h] [-V] [--passphrase PASSPHRASE]
+./dist/brain-wallet [-h] [-V] [--passphrase PASSPHRASE] [--network NETWORK]
 ```
 
 ## Options
 
 - `--passphrase PASSPHRASE` — optional passphrase. An empty passphrase derives
   a wallet for the empty string. `--passphrase=VALUE` is also accepted.
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `-h`, `--help` — show help and exit
 - `-V`, `--version` — print version and exit
 
@@ -25,10 +27,10 @@ Prints JSON to stdout with fields:
 
 - `script_type` — wallet construction description
 - `description` — security warning
-- `address` — mainnet P2PKH address
+- `address` — P2PKH address for the selected network
 - `public_key` — 65-byte uncompressed public key in hex
 - `private_key` — SHA-256 digest in hex
-- `private_key_wif` — uncompressed WIF private key
+- `private_key_wif` — uncompressed WIF private key for the selected network
 
 ## Exit codes
 

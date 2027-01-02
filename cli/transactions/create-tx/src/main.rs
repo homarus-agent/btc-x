@@ -46,9 +46,21 @@ fn program_name(args: &[String], fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+fn parse_network(value: &str) -> Result<Network, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "mainnet" | "main" | "bitcoin" | "btc" => Ok(Network::Bitcoin),
+        "testnet" | "testnet3" | "testnet4" | "test" => Ok(Network::Testnet),
+        "signet" => Ok(Network::Signet),
+        "regtest" | "reg" => Ok(Network::Regtest),
+        _ => Err(format!(
+            "argument --network: invalid choice: '{value}' (choose from mainnet, testnet, signet, regtest)"
+        )),
+    }
+}
+
 fn usage(program: &str) -> String {
     format!(
-        "usage: {program} [-h] [-V] [--request JSON | -] [options]\n\n\
+        "usage: {program} [-h] [-V] [--network NETWORK] [--request JSON | -] [options]\n\n\
          Create an unsigned Bitcoin transaction. The JSON request is supplied with\n\
          --request or read from stdin when --request is omitted (or when it is '-').\n\
          Request fields may be set or overridden with named options.\n\n\
@@ -68,6 +80,9 @@ fn usage(program: &str) -> String {
          options:\n  \
          -h, --help             (flag) show this help message and exit\n  \
          -V, --version          (flag) print '{program} <version>' and exit\n  \
+         --network NETWORK      (STRING, optional) one of mainnet, testnet, signet\n                                \
+         or regtest (default: mainnet). Both --network NETWORK and\n                                \
+         --network=NETWORK accepted.\n  \
          --request JSON | -     (STRING, optional) request JSON; '-' means stdin.\n                                \
          Both --request JSON and --request=JSON accepted.\n\n\
          All value-taking options accept both --name VALUE and --name=VALUE.\n\n\
@@ -178,6 +193,7 @@ fn main() {
     let program = program_name(&args, "create-tx");
 
     let mut request_option: Option<String> = None;
+    let mut network = Network::Bitcoin;
     let mut overrides: Vec<(String, String)> = Vec::new();
     let rest: Vec<String> = args.iter().skip(1).cloned().collect();
     let mut index = 0;
@@ -194,15 +210,29 @@ fn main() {
         }
         if arg == "--request" {
             index += 1;
-            let value = rest
-                .get(index)
-                .unwrap_or_else(|| usage_error(&program, "argument --request: expected one argument"));
+            let value = rest.get(index).unwrap_or_else(|| {
+                usage_error(&program, "argument --request: expected one argument")
+            });
             request_option = Some(value.clone());
             index += 1;
             continue;
         }
         if let Some(value) = arg.strip_prefix("--request=") {
             request_option = Some(value.to_string());
+            index += 1;
+            continue;
+        }
+        if arg == "--network" {
+            index += 1;
+            let value = rest.get(index).unwrap_or_else(|| {
+                usage_error(&program, "argument --network: expected one argument")
+            });
+            network = parse_network(value).unwrap_or_else(|error| usage_error(&program, &error));
+            index += 1;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--network=") {
+            network = parse_network(value).unwrap_or_else(|error| usage_error(&program, &error));
             index += 1;
             continue;
         }
@@ -268,7 +298,7 @@ fn main() {
         }
     }
 
-    match create_unsigned(&request, Network::Bitcoin) {
+    match create_unsigned(&request, network) {
         Ok(tx) => println!("{}", tx.to_hex()),
         Err(error) => runtime_error(&format!("failed to create transaction: {error}")),
     }

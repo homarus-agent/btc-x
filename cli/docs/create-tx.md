@@ -6,7 +6,7 @@ parameters, and writes the hex-encoded transaction to stdout.
 ## Synopsis
 
 ```bash
-./dist/create-tx [-h] [-V] [--request JSON | -] [options]
+./dist/create-tx [-h] [-V] [--network NETWORK] [--request JSON | -] [options]
 ```
 
 ## Input
@@ -15,6 +15,9 @@ The JSON request is passed with `--request`, or read from stdin when `--request`
 is omitted or is `-`. Fields may also be set or overridden with named options.
 
 ## Options
+
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 
 - `--request JSON | -` — request JSON; `-` means stdin. `--request=JSON` is
   also accepted.

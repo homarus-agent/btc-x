@@ -21,6 +21,7 @@ use crate::error::{GenError, Result};
 use crate::json;
 use crate::keys::{render_path, ExtendedKey, KeyVersion, PathElement};
 use crate::mnemonic;
+use crate::network::Network;
 
 /// The default seed file, matching the Python original.
 const DEFAULT_INPUT: &str = "test-seeds.txt";
@@ -86,6 +87,8 @@ pub struct WalletOptions {
     pub account: u32,
     /// Use testnet coin type and key versions.
     pub testnet: bool,
+    /// Bitcoin network used for coin type, key versions and reports.
+    pub network: Network,
     /// Omit private keys from the Electrum files.
     pub watch_only: bool,
     /// Print per-item progress to stderr; warnings are always printed.
@@ -101,6 +104,7 @@ impl Default for WalletOptions {
             passphrase: String::new(),
             account: 0,
             testnet: false,
+            network: Network::Mainnet,
             watch_only: false,
             verbose: false,
         }
@@ -136,11 +140,18 @@ pub fn parse_args(program: &str, args: &[String]) -> std::result::Result<WalletO
             "-h" | "--help" => return Err(CliError::Help(usage(program))),
             "-V" | "--version" => return Err(CliError::Version),
             "-v" | "--verbose" => options.verbose = true,
-            "--testnet" => options.testnet = true,
-            "--no-testnet" => options.testnet = false,
+            "--testnet" => {
+                options.testnet = true;
+                options.network = Network::Testnet;
+            }
+            "--no-testnet" => {
+                options.testnet = false;
+                options.network = Network::Mainnet;
+            }
             "--watch-only" => options.watch_only = true,
             "--no-watch-only" => options.watch_only = false,
-            "--input" | "--outdir" | "--output" | "-o" | "--passphrase" | "--account" | "--key" => {
+            "--input" | "--outdir" | "--output" | "-o" | "--passphrase" | "--account" | "--key"
+            | "--network" => {
                 index += 1;
                 let value = args.get(index).ok_or_else(|| {
                     CliError::Invalid(format!("argument {arg}: expected one argument"))
@@ -184,13 +195,14 @@ pub fn parse_args(program: &str, args: &[String]) -> std::result::Result<WalletO
 
 /// Extracts the value of `--flag=value` style arguments.
 fn inline_value(arg: &str) -> Option<(&str, &str)> {
-    const VALUE_FLAGS: [&str; 6] = [
+    const VALUE_FLAGS: [&str; 7] = [
         "--input",
         "--outdir",
         "--output",
         "--passphrase",
         "--account",
         "--key",
+        "--network",
     ];
 
     for flag in VALUE_FLAGS {
@@ -227,6 +239,16 @@ fn apply_value(
             }
             options.account = account;
         }
+        "--network" => {
+            let network = Network::from_name(value).ok_or_else(|| {
+                CliError::Invalid(format!(
+                    "argument --network: invalid choice: '{value}' (choose from {})",
+                    Network::CHOICES
+                ))
+            })?;
+            options.network = network;
+            options.testnet = network == Network::Testnet;
+        }
         _ => unreachable!("only value flags are dispatched here"),
     }
     Ok(())
@@ -238,7 +260,8 @@ fn usage(program: &str) -> String {
     format!(
         "usage: {program} [-h] [-V] [-v] [--input INPUT] [--key KEY] [--outdir OUTDIR]\n\
          {indent}[-o OUTPUT] [--passphrase PASSPHRASE] [--account ACCOUNT]\n\
-         {indent}[--testnet | --no-testnet] [--watch-only | --no-watch-only]\n\n\
+         {indent}[--network NETWORK] [--testnet | --no-testnet]\n\
+         {indent}[--watch-only | --no-watch-only]\n\n\
          Generate Electrum / BTCPay importable wallets from BIP39 seeds.\n\
          Warnings go to stderr; per-item progress needs -v. stdout is empty.\n\n\
          options:\n  \
@@ -255,8 +278,11 @@ fn usage(program: &str) -> String {
          (STRING, optional) BIP39 passphrase applied to all seeds\n  \
          --account ACCOUNT     (INTEGER, optional) account index, 0..2147483647\n                        \
          (default: 0)\n  \
+         --network NETWORK     (STRING, optional) one of mainnet, testnet, signet\n                        \
+         or regtest (default: mainnet). Both --network NETWORK and\n                        \
+         --network=NETWORK accepted.\n  \
          --testnet, --no-testnet\n                        \
-         (flag pair, optional) use testnet coin type / key versions\n  \
+         (flag pair, optional) shorthand for --network testnet / mainnet\n  \
          --watch-only, --no-watch-only\n                        \
          (flag pair, optional) omit private keys from Electrum files\n\n\
          exit codes:\n\
@@ -339,7 +365,8 @@ fn run_seed_file(options: &WalletOptions) -> Result<RunReport> {
 
         seed_counter += 1;
         let seed = parsed.to_seed(&options.passphrase);
-        let master = ExtendedKey::master(&seed)?;
+        let network = effective_network(options);
+        let master = ExtendedKey::master_on(&seed, network)?;
         derive_and_write_wallets(
             &format!("[line {line_number}]"),
             seed_counter,
@@ -373,7 +400,8 @@ fn run_inline_key(key: &str, options: &WalletOptions) -> Result<RunReport> {
         InlineKey::Mnemonic(phrase) => {
             let parsed = mnemonic::parse(&phrase)?;
             let seed = parsed.to_seed(&options.passphrase);
-            let master = ExtendedKey::master(&seed)?;
+            let network = effective_network(options);
+            let master = ExtendedKey::master_on(&seed, network)?;
 
             let mut entries = Vec::new();
             derive_and_write_wallets("[key]", 1, "seed", 0, &master, options, &mut entries)?;
@@ -388,7 +416,9 @@ fn run_inline_key(key: &str, options: &WalletOptions) -> Result<RunReport> {
             // A testnet key always implies the testnet coin type; --testnet
             // keeps working for mainnet keys.
             let mut options = options.clone();
-            options.testnet = options.testnet || testnet;
+            let network = merge_key_network(effective_network(&options), testnet);
+            options.network = network;
+            options.testnet = network == Network::Testnet;
 
             let mut entries = Vec::new();
             derive_and_write_wallets("[key]", 1, "master", 0, &master, &options, &mut entries)?;
@@ -400,13 +430,9 @@ fn run_inline_key(key: &str, options: &WalletOptions) -> Result<RunReport> {
             })
         }
         InlineKey::Wif { key } => {
-            let network = if key.network.is_mainnet() {
-                "mainnet"
-            } else {
-                "testnet"
-            };
+            let network = merge_key_network(effective_network(options), !key.network.is_mainnet());
             if options.verbose {
-                eprintln!("[key] wif #01  {network}");
+                eprintln!("[key] wif #01  {}", network.as_str());
             }
             let file_name = write_imported_wallet(&key, &options.outdir)?;
             if options.verbose {
@@ -435,7 +461,7 @@ fn derive_and_write_wallets(
     options: &WalletOptions,
     entries: &mut Vec<BtcpayEntry>,
 ) -> Result<()> {
-    let wallets = derive_account_wallets(master, options.testnet, options.account)?;
+    let wallets = derive_account_wallets_for(master, effective_network(options), options.account)?;
 
     if options.verbose {
         eprintln!(
@@ -628,14 +654,49 @@ fn normalize_mnemonic(line: &str) -> String {
         .join(" ")
 }
 
-/// Derives the account-level wallets of one master key for every scheme.
+/// Resolves the network from the dedicated option and the legacy `--testnet`
+/// flag.
+fn effective_network(options: &WalletOptions) -> Network {
+    if options.testnet {
+        Network::Testnet
+    } else {
+        options.network
+    }
+}
+
+/// Lets a testnet-prefixed key imply testnet when no network was requested.
+fn merge_key_network(requested: Network, key_is_testnet: bool) -> Network {
+    if key_is_testnet && requested == Network::Mainnet {
+        Network::Testnet
+    } else {
+        requested
+    }
+}
+
+/// Derives the account-level mainnet/testnet wallets of one master key.
+#[cfg(test)]
 fn derive_account_wallets(
     master: &ExtendedKey,
     testnet: bool,
     account: u32,
 ) -> Result<SeedWallets> {
+    let network = if testnet {
+        Network::Testnet
+    } else {
+        Network::Mainnet
+    };
+    derive_account_wallets_for(master, network, account)
+}
+
+/// Derives the account-level wallets of one master key for every scheme on
+/// `network`.
+fn derive_account_wallets_for(
+    master: &ExtendedKey,
+    network: Network,
+    account: u32,
+) -> Result<SeedWallets> {
     let fingerprint = hex::encode(master.fingerprint());
-    let coin_type = u32::from(testnet);
+    let coin_type = network.coin_type();
 
     let accounts = SCHEMES
         .iter()
@@ -646,10 +707,10 @@ fn derive_account_wallets(
                 PathElement::FixedHardened(account),
             ];
             let node = master.derive_path(&path)?;
-            let version = if testnet {
-                scheme.testnet_version
-            } else {
+            let version = if network.is_mainnet() {
                 scheme.mainnet_version
+            } else {
+                scheme.testnet_version
             };
             Ok(DerivedAccount {
                 scheme,

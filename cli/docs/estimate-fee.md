@@ -5,11 +5,13 @@ Fetches Bitcoin fee estimates in sat/vbyte from the Blockstream Esplora API.
 ## Synopsis
 
 ```bash
-./dist/estimate-fee [-h] [-V] [-v] [--blocks BLOCKS]
+./dist/estimate-fee [-h] [-V] [-v] [--network NETWORK] [--blocks BLOCKS]
 ```
 
 ## Options
 
+- `--network NETWORK` — `mainnet`, `testnet`, `signet` or `regtest`
+  (default: `mainnet`). `--network=NETWORK` is also accepted.
 - `--blocks BLOCKS` — optional confirmation target, for example `1`, `3`, `6`,
   `12`, `25`. `--blocks=N` is also accepted.
 - `-v`, `--verbose` — print a human-readable summary to stderr.
@@ -24,7 +26,7 @@ Fetches Bitcoin fee estimates in sat/vbyte from the Blockstream Esplora API.
 
 ## Environment
 
-- `BTCX_API_URL` — comma-separated Esplora API roots (default: Blockstream)
+- `BTCX_API_URL` — comma-separated Esplora API roots (default: the selected network's API)
 - `BTCX_HTTP_TIMEOUT` — HTTP timeout in seconds (default: `30`)
 
 ## Exit codes
