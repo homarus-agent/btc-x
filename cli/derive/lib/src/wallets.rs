@@ -1,14 +1,12 @@
 //! Wallet file generation, the Rust port of `gen_wallets.py`.
 //!
 //! Reads BIP39 mnemonics (one per line) from a seed file and, for each one,
-//! derives the account-level wallet for the standard BIP44 / BIP49 / BIP84 /
-//! BIP86 paths.
+//! derives the account-level wallet for the standard BIP44 / BIP49 / BIP84
+//! paths.
 //!
 //! Every seed produces one Electrum wallet file per purpose plus the
 //! public-only BTCPay Server import data (`btcpay-import.json` /
-//! `btcpay-import.txt`). The BIP86 (Taproot) file is written too, but Electrum
-//! cannot use it: importing it would give a normal segwit wallet with wrong
-//! addresses, so it is kept for backup or taproot-aware tools only.
+//! `btcpay-import.txt`).
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
@@ -33,11 +31,6 @@ const DEFAULT_OUTDIR: &str = "wallets";
 /// Electrum's `seed_version` for standard wallets.
 const SEED_VERSION: u32 = 52;
 
-/// Printed below the BIP86 entry because Electrum cannot use the file.
-const TAPROOT_WARNING: &str = "Electrum does not support taproot. Importing \
-this file gives a normal segwit wallet with WRONG addresses - keep it for \
-backup / taproot-aware tools (BTCPay, Sparrow) only.";
-
 /// One row of the Python `SCHEMES` table.
 struct Scheme {
     /// The BIP purpose, for example `44`.
@@ -50,20 +43,17 @@ struct Scheme {
     mainnet_version: KeyVersion,
     /// SLIP-132 version used on testnet.
     testnet_version: KeyVersion,
-    /// Warning printed after writing the Electrum file, when the file is not
-    /// usable by Electrum.
-    electrum_warning: Option<&'static str>,
 }
 
-/// The four schemes, in the purpose order used by the Python original.
-const SCHEMES: [Scheme; 4] = [
+/// The three supported schemes, in the purpose order used by the Python
+/// original.
+const SCHEMES: [Scheme; 3] = [
     Scheme {
         purpose: 44,
         label: "legacy (P2PKH)",
         btcpay_suffix: "-[legacy]",
         mainnet_version: KeyVersion::Xpub,
         testnet_version: KeyVersion::Tpub,
-        electrum_warning: None,
     },
     Scheme {
         purpose: 49,
@@ -71,7 +61,6 @@ const SCHEMES: [Scheme; 4] = [
         btcpay_suffix: "",
         mainnet_version: KeyVersion::Ypub,
         testnet_version: KeyVersion::Upub,
-        electrum_warning: None,
     },
     Scheme {
         purpose: 84,
@@ -79,15 +68,6 @@ const SCHEMES: [Scheme; 4] = [
         btcpay_suffix: "",
         mainnet_version: KeyVersion::Zpub,
         testnet_version: KeyVersion::Vpub,
-        electrum_warning: None,
-    },
-    Scheme {
-        purpose: 86,
-        label: "taproot (P2TR)",
-        btcpay_suffix: "-[taproot]",
-        mainnet_version: KeyVersion::Xpub,
-        testnet_version: KeyVersion::Tpub,
-        electrum_warning: Some(TAPROOT_WARNING),
     },
 ];
 
@@ -479,9 +459,6 @@ fn derive_and_write_wallets(
         )?;
         if options.verbose {
             eprintln!("    BIP{}: wrote {file_name}", scheme.purpose);
-        }
-        if let Some(warning) = scheme.electrum_warning {
-            eprintln!("             WARNING: {warning}");
         }
 
         entries.push(BtcpayEntry {
@@ -908,7 +885,7 @@ mod tests {
 }"#;
 
     /// The account extended keys of `PHRASE` produced by the Python original.
-    const GOLDEN_MAINNET: [(&str, &str, &str); 4] = [
+    const GOLDEN_MAINNET: [(&str, &str, &str); 3] = [
         (
             "xprv9xpXFhFpqdQK3TmytPBqXtGSwS3DLjojFhTGht8gwAAii8py5X6pxeBnQ6ehJiyJ6nDjWGJfZ95WxByFXVkDxHXrqu53WCRGypk2ttuqncb",
             "xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj",
@@ -924,15 +901,10 @@ mod tests {
             "zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs",
             "m/84'/0'/0'",
         ),
-        (
-            "xprv9xgqHN7yz9MwCkxsBPN5qetuNdQSUttZNKw1dcYTV4mkaAFiBVGQziHs3NRSWMkCzvgjEe3n9xV8oYywvM8at9yRqyaZVz6TYYhX98VjsUk",
-            "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ",
-            "m/86'/0'/0'",
-        ),
     ];
 
     /// The account extended keys of `PHRASE` with `--testnet`.
-    const GOLDEN_TESTNET: [(&str, &str, &str); 4] = [
+    const GOLDEN_TESTNET: [(&str, &str, &str); 3] = [
         (
             "tprv8fPDJN9UQqg6pFsQsrVxTwHZmXLvHpfGGcsCA9rtnatUgVtBKxhtFeqiyaYKSWydunKpjhvgJf6PwTwgirwuCbFq8YKgpQiaVJf3JCrNmkR",
             "tpubDC5FSnBiZDMmhiuCmWAYsLwgLYrrT9rAqvTySfuCCrgsWz8wxMXUS9Tb9iVMvcRbvFcAHGkMD5Kx8koh4GquNGNTfohfk7pgjhaPCdXpoba",
@@ -947,11 +919,6 @@ mod tests {
             "vprv9K7GLAaERuM58PVvbk1sMo7wzVCoPwzZpVXLRBmum93gL5pSqQCAAvZjtmz93nnnYMr9i2FwG2fqrwYLRgJmDDwFjGiamGsbRMJ5Y6siJ8H",
             "vpub5Y6cjg78GGuNLsaPhmYsiw4gYX3HoQiRBiSwDaBXKUafCt9bNwWQiitDk5VZ5BVxYnQdwoTyXSs2JHRPAgjAvtbBrf8ZhDYe2jWAqvZVnsc",
             "m/84'/1'/0'",
-        ),
-        (
-            "tprv8gytrHbFLhE7zLJ6BvZWEDDGJe8aS8VrmFnvqpMv8CEZtUbn2NY5KoRKQNpkcL1yniyCBRi7dAPy4kUxHkcSvd9jzLmLMEG96TPwant2jbX",
-            "tpubDDfvzhdVV4unsoKt5aE6dcsNsfeWbTgmLZPi8LQDYU2xixrYemMfWJ3BaVneH3u7DBQePdTwhpybaKRU95pi6PMUtLPBJLVQRpzEnjfjZzX",
-            "m/86'/1'/0'",
         ),
     ];
 
@@ -969,7 +936,8 @@ mod tests {
         ExtendedKey::master(&seed_for(phrase, passphrase)).expect("valid seed")
     }
 
-    fn assert_golden(golden: &[(&str, &str, &str); 4], wallets: &SeedWallets) {
+    fn assert_golden(golden: &[(&str, &str, &str); 3], wallets: &SeedWallets) {
+        assert_eq!(wallets.accounts.len(), golden.len());
         for ((xprv, xpub, path), account) in golden.iter().zip(&wallets.accounts) {
             assert_eq!(account.xprv, *xprv, "xprv for {path}");
             assert_eq!(account.xpub, *xpub, "xpub for {path}");
@@ -1145,7 +1113,7 @@ mod tests {
             .expect("bip84 file");
         assert_eq!(bip84, GOLDEN_BIP84_ELECTRUM);
 
-        for purpose in [44, 49, 84, 86] {
+        for purpose in [44, 49, 84] {
             let path = wallets.join(format!("seed01_73c5da0a_bip{purpose}.electrum.json"));
             #[cfg(unix)]
             {
@@ -1160,7 +1128,10 @@ mod tests {
 
         let entries = std::fs::read_to_string(wallets.join("btcpay-import.txt")).expect("txt");
         assert!(entries.contains("Seed #01 (file line 3) - BIP44 legacy (P2PKH)"));
-        assert!(entries.ends_with("  Account key path  : 86'/0'/0'\n"));
+        assert!(entries.ends_with("  Account key path  : 84'/0'/0'\n"));
+        assert!(!wallets.join("seed01_73c5da0a_bip86.electrum.json").exists());
+        assert!(!entries.contains("BIP86"));
+        assert!(!entries.contains("taproot"));
 
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }

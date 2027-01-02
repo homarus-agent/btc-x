@@ -2,7 +2,7 @@
 //!
 //! Reads BIP39 mnemonics (one per line) from a seed file — or takes a single
 //! mnemonic, BIP32 master key or WIF private key via `--key` — and derives the
-//! account-level wallet for the standard BIP44 / BIP49 / BIP84 / BIP86 paths,
+//! account-level wallet for the standard BIP44 / BIP49 / BIP84 paths,
 //! writing Electrum wallet files plus the public-only BTCPay Server import
 //! data.
 
