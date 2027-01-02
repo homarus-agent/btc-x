@@ -702,7 +702,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "generate-mnemonic"
+name = "gen-mnemonic"
 version = "0.1.0"
 dependencies = [
  "btcx_gen",

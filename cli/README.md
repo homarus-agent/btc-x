@@ -39,7 +39,7 @@ cargo build --workspace --release  # release
 Individual tools can still be built on their own:
 
 ```bash
-cargo build --release -p generate-mnemonic
+cargo build --release -p gen-mnemonic
 cargo build --release -p m-44h-0h-0h-0-i
 cargo build --release -p all-address-types
 ```

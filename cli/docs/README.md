@@ -4,7 +4,7 @@ Each CLI program has its own usage document:
 
 ## Derivation and key tools
 
-- [`generate-mnemonic`](generate-mnemonic.md)
+- [`gen-mnemonic`](gen-mnemonic.md)
 - [`gen-electrum-wallets`](gen-electrum-wallets.md)
 - [`gen-descriptors`](gen-descriptors.md)
 - [`gen-bitcoin-core-descriptors`](gen-bitcoin-core-descriptors.md)

@@ -148,10 +148,10 @@ pub struct MnemonicArgs {
 /// `-V`/`--version`, and [`CliError::Invalid`] for anything that is not one of
 /// the five BIP39 strengths.
 pub fn parse_strength_args(args: &[String]) -> std::result::Result<usize, CliError> {
-    parse_mnemonic_args("generate-mnemonic", args).map(|parsed| parsed.strength)
+    parse_mnemonic_args("gen-mnemonic", args).map(|parsed| parsed.strength)
 }
 
-/// Parses the `--strength` and `--network` options of `generate-mnemonic`.
+/// Parses the `--strength` and `--network` options of `gen-mnemonic`.
 ///
 /// # Errors
 /// Returns [`CliError::Help`] for `-h`/`--help`, [`CliError::Version`] for

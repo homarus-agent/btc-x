@@ -9,7 +9,7 @@ PASS_DELAY=60
 # Seconds to sleep between passes. Override with: PASS_DELAY=60 bash test-seeds.sh
 PASS_DELAY="${PASS_DELAY:-300}"
 
-# Location of the btcx CLI (generate-mnemonic etc.).
+# Location of the btcx CLI (gen-mnemonic etc.).
 CLI_DIR="../../cli/dist"
 
 # Directory holding the btcx binaries. Override with: BTCX_BIN_DIR=./path bash test-seeds.sh

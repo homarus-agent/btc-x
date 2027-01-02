@@ -6,7 +6,7 @@ set -uo pipefail
 
 CLI_DIR="../../cli/dist"
 
-"$CLI_DIR/generate-mnemonic" \
+"$CLI_DIR/gen-mnemonic" \
   | tee -a ./seeds.txt \
   | jq -r .bip39_mnemonic \
   | xargs -I {} "$CLI_DIR/m-44h-0h-0h-0-i" -n 3 --mnemonic "{}" \

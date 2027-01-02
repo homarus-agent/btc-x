@@ -5,7 +5,7 @@ members = [
     "derive/gen-electrum-wallets",
     "derive/gen-descriptors",
     "derive/gen-bitcoin-core-descriptors",
-    "derive/generate-mnemonic",
+    "derive/gen-mnemonic",
     "derive/lib",
     "derive/m-0-i",
     "derive/m-0h-0-i",

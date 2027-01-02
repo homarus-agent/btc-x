@@ -34,7 +34,7 @@ Contents:
 | --------------------------------------------------------- | --------------------------------- | ------------------- | ------------ | ----------------------------------- | -------------------------------------------------------------------------------- |
 | <code style="white-space:nowrap">all-address-types</code> | All derivation templates          | (all paths)         | Mixed        | Utility                             | Repo sweep utility; no wallet era                                                |
 | <code style="white-space:nowrap">brain-wallet</code>      | Brain wallet                      | (passphrase hash)   | P2PKH        | Utility                             | Early brain-wallet era (~2011–2015); intentionally weak                          |
-| <code style="white-space:nowrap">generate-mnemonic</code> | BIP39 mnemonic                    | —                   | —            | Utility                             | BIP39 (2013); repo utility                                                       |
+| <code style="white-space:nowrap">gen-mnemonic</code>      | BIP39 mnemonic                    | —                   | —            | Utility                             | BIP39 (2013); repo utility                                                       |
 | <code style="white-space:nowrap">gen-wallets</code>       | Electrum / BTCPay wallet files    | m/44'–86'/{c}'/{a}' | Mixed        | Utility                             | Seed file, single mnemonic, master key or WIF; batch BIP44/49/84/86 accounts     |
 
 ### Blockstream / Esplora network tools

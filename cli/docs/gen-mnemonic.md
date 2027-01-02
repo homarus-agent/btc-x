@@ -1,12 +1,12 @@
-# generate-mnemonic
+# gen-mnemonic
 
 Generates a BIP39 mnemonic, its BIP39 seed, and the BIP32 master private key.
 
 ## Synopsis
 
 ```bash
-./dist/generate-mnemonic [-h] [-V] [-s STRENGTH] [--strength STRENGTH]
-                             [--network NETWORK]
+./dist/gen-mnemonic [-h] [-V] [-s STRENGTH] [--strength STRENGTH]
+                    [--network NETWORK]
 ```
 
 ## Options
@@ -36,12 +36,12 @@ Prints JSON to stdout with fields:
 ## Examples
 
 ```bash
-./dist/generate-mnemonic
-./dist/generate-mnemonic --strength 256
-./dist/generate-mnemonic --strength=192
+./dist/gen-mnemonic
+./dist/gen-mnemonic --strength 256
+./dist/gen-mnemonic --strength=192
 
 # Derive BIP44 addresses from a generated mnemonic
-./dist/generate-mnemonic \
+./dist/gen-mnemonic \
   | jq -r .bip39_mnemonic \
   | xargs -I {} ./dist/m-44h-0h-0h-0-i -n 10 --mnemonic "{}"
 ```
