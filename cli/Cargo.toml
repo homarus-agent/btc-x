@@ -25,6 +25,7 @@ members = [
     "explorers/blockstream-tx",
     "explorers/broadcast-tx",
     "src/lib",
+    "transactions/create-psbt",
     "transactions/create-tx",
     "transactions/estimate-fee",
     "transactions/fetch-utxos",

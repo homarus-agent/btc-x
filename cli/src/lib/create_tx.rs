@@ -67,6 +67,11 @@ pub struct CreateTxUtxo {
     /// omitted, and checked against it when both are provided.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Optional hex-encoded raw previous transaction. When provided, the PSBT
+    /// builder verifies it matches this UTXO and stores it as the input's
+    /// non-witness UTXO (needed by some signers for legacy P2PKH inputs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_transaction_hex: Option<String>,
 }
 
 /// A destination output.
@@ -310,6 +315,7 @@ mod tests {
                 amount: 100_000,
                 script_pubkey: Some(SCRIPT_PUBKEY.into()),
                 address: Some(ADDRESS.into()),
+                previous_transaction_hex: None,
             }],
             outputs: vec![CreateTxOutput {
                 address: ADDRESS.into(),

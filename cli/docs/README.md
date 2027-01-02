@@ -27,6 +27,7 @@ Each CLI program has its own usage document:
 
 ## Transactions
 
+- [`create-psbt`](create-psbt.md)
 - [`create-tx`](create-tx.md)
 - [`sign-tx`](sign-tx.md)
 - [`fetch-utxos`](fetch-utxos.md)

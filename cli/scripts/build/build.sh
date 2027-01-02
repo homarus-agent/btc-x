@@ -68,6 +68,7 @@ CRATES=(
     "explorers/blockstream-balance-loop:blockstream-balance-loop"
     "explorers/blockstream-tx:blockstream-tx"
     "explorers/broadcast-tx:broadcast-tx"
+    "transactions/create-psbt:create-psbt"
     "transactions/create-tx:create-tx"
     "transactions/estimate-fee:estimate-fee"
     "transactions/fetch-utxos:fetch-utxos"

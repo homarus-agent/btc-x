@@ -331,6 +331,7 @@ name = "btcx_lib"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "bitcoin 0.30.3",
  "bitcoin_hashes 0.12.0",
  "env_logger",
@@ -457,6 +458,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "create-psbt"
+version = "0.1.0"
+dependencies = [
+ "btcx_lib",
+ "hex",
+ "serde_json",
 ]
 
 [[package]]
