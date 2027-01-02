@@ -7,6 +7,7 @@
 pub mod address;
 pub mod brain_wallet;
 pub mod cli;
+pub mod descriptor;
 pub mod error;
 pub mod json;
 pub mod keygen_01;
@@ -18,6 +19,10 @@ pub mod template;
 pub mod wallets;
 
 pub use address::{wif_compressed, wif_uncompressed, AddressScheme};
+pub use descriptor::{
+    descriptor_checksum, generate as generate_descriptors, run as run_descriptors, with_checksum,
+    DescriptorEntry, DescriptorOptions, DescriptorReport, DescriptorSet,
+};
 pub use error::{GenError, Result};
 pub use keys::{ExtendedKey, KeyVersion, PathElement};
 pub use report::{

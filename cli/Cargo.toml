@@ -3,6 +3,7 @@ members = [
     "derive/all-address-types",
     "derive/brain-wallet",
     "derive/gen-electrum-wallets",
+    "derive/gen-descriptors",
     "derive/generate-mnemonic",
     "derive/lib",
     "derive/m-0-i",

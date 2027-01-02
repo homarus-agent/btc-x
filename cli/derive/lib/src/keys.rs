@@ -37,7 +37,7 @@ pub enum KeyVersion {
 
 impl KeyVersion {
     /// Version bytes prefixed to a serialised *private* extended key.
-    const fn private_bytes(self) -> [u8; 4] {
+    pub(crate) const fn private_bytes(self) -> [u8; 4] {
         match self {
             Self::Xpub => [0x04, 0x88, 0xAD, 0xE4],
             Self::Ypub => [0x04, 0x9D, 0x78, 0x78],
@@ -49,7 +49,7 @@ impl KeyVersion {
     }
 
     /// Version bytes prefixed to a serialised *public* extended key.
-    const fn public_bytes(self) -> [u8; 4] {
+    pub(crate) const fn public_bytes(self) -> [u8; 4] {
         match self {
             Self::Xpub => [0x04, 0x88, 0xB2, 0x1E],
             Self::Ypub => [0x04, 0x9D, 0x7C, 0xB2],
@@ -229,7 +229,7 @@ pub fn render_path(path: &[PathElement], index: Option<u32>) -> String {
 }
 
 /// Applies double-SHA256 checksum and Base58 encoding to `payload`.
-fn base58_check(payload: &[u8]) -> String {
+pub(crate) fn base58_check(payload: &[u8]) -> String {
     let first = sha256::Hash::hash(payload);
     let second = sha256::Hash::hash(first.as_byte_array());
     let mut full = payload.to_vec();

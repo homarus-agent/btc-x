@@ -1,0 +1,10 @@
+[package]
+name = "gen-descriptors"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+description = "Generate public read-only and private Bitcoin output descriptors"
+
+[dependencies]
+btcx_gen = { path = "../lib" }

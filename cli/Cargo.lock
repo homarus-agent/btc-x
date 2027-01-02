@@ -671,6 +671,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gen-descriptors"
+version = "0.1.0"
+dependencies = [
+ "btcx_gen",
+]
+
+[[package]]
 name = "gen-electrum-wallets"
 version = "0.1.0"
 dependencies = [

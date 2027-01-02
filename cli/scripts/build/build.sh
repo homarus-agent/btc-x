@@ -75,6 +75,7 @@ CRATES=(
     "derive/all-address-types:all-address-types"
     "derive/brain-wallet:brain-wallet"
     "derive/gen-electrum-wallets:gen-electrum-wallets"
+    "derive/gen-descriptors:gen-descriptors"
     "derive/generate-mnemonic:generate-mnemonic"
     "derive/m-0-i:m-0-i"
     "derive/m-0h-0-i:m-0h-0-i"
